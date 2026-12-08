@@ -39,7 +39,7 @@
     </h2>
     <span class="font-mono text-[11px] font-semibold text-text-subtle
                  tracking-[1px]">
-      {{ period_label }}
+      {{ window_label|default(period_label) }}
     </span>
   </div>
 

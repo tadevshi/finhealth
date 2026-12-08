@@ -8,7 +8,9 @@ from app.services.dashboard_selection import (
     DashboardSelection,
     RangeMode,
     YearMonth,
+    format_window_label,
     from_api_range,
+    inclusive_day_count,
     parse_selection,
     resolve_window,
 )
@@ -72,3 +74,33 @@ def test_labels_are_dynamic() -> None:
     assert labels.period_label == "July 2026"
     assert labels.card_label == "Todas"
     assert labels.range_label == "Last 12 months"
+
+
+def test_window_label_names_the_resolved_span_not_the_selected_month() -> None:
+    """All-time and multi-month windows must not be labelled with a single month."""
+    period = YearMonth.parse("2026-07")
+
+    current = DashboardSelection(period=period, card_id="all", range_mode=RangeMode.current())
+    current_window = resolve_window(current, today=date(2026, 7, 15), earliest=None)
+    assert format_window_label(*current_window) == "Julio 2026"
+
+    all_time = DashboardSelection(period=period, card_id="all", range_mode=RangeMode.all_time())
+    all_time_window = resolve_window(all_time, today=date(2026, 7, 15), earliest=date(2025, 3, 5))
+    assert format_window_label(*all_time_window) == "mar 2025 a jul 2026"
+
+    ytd = DashboardSelection(period=period, card_id="all", range_mode=RangeMode.ytd())
+    assert format_window_label(*resolve_window(ytd, today=date(2026, 7, 15), earliest=None)) == (
+        "ene 2026 a jul 2026"
+    )
+
+    rolling = DashboardSelection(period=period, card_id="all", range_mode=RangeMode.rolling(3))
+    assert format_window_label(
+        *resolve_window(rolling, today=date(2026, 7, 15), earliest=None)
+    ) == ("may 2026 a jul 2026")
+
+
+def test_inclusive_day_count_spans_whole_selected_range() -> None:
+    """Daily averages divide by every calendar day from window start through end, inclusive."""
+    assert inclusive_day_count(date(2026, 7, 1), date(2026, 7, 31)) == 31
+    assert inclusive_day_count(date(2026, 5, 1), date(2026, 7, 31)) == 92
+    assert inclusive_day_count(date(2025, 3, 1), date(2026, 7, 31)) == 518

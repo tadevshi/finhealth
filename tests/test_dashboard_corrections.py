@@ -14,6 +14,8 @@ from app.services.dashboard_selection import (
     DashboardSelection,
     RangeMode,
     YearMonth,
+    format_window_label,
+    inclusive_day_count,
     resolve_window,
 )
 
@@ -89,6 +91,42 @@ async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
     assert upload_toggle.group(1).strip() == "Dark mode"
     assert "aria-pressed" in upload_toggle.group(0)
     assert "Modo oscuro" not in upload_toggle.group(0)
+
+
+# C10 — empty all-time window after earliest transaction is valid and non-inverted.
+def test_all_time_when_earliest_transaction_is_after_selected_period_is_valid_empty_window() -> None:
+    period = YearMonth.parse("2026-01")
+    selection = DashboardSelection(
+        period=period,
+        card_id="all",
+        range_mode=RangeMode.all_time(),
+    )
+    earliest_after_period = period.last_day().replace(month=7, day=15)
+    assert earliest_after_period > period.last_day()
+
+    window_start, window_end = resolve_window(
+        selection,
+        today=period.first_day(),
+        earliest=earliest_after_period,
+    )
+    assert window_start <= window_end
+    assert window_start == period.first_day()
+    assert window_end == period.last_day()
+    day_count = inclusive_day_count(window_start, window_end)
+    assert day_count > 0
+    label = format_window_label(window_start, window_end)
+    assert label
+    assert label == "Enero 2026"
+
+
+def test_format_window_label_and_day_count_normalize_inverted_empty_window() -> None:
+    from datetime import date
+
+    inverted_start = date(2026, 7, 31)
+    period_end = date(2026, 1, 31)
+    assert inverted_start > period_end
+    assert format_window_label(inverted_start, period_end) == "Sin movimientos en este período"
+    assert inclusive_day_count(inverted_start, period_end) == 1
 
 
 # C11a — prepaint reads OS preference even when localStorage throws.

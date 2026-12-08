@@ -161,8 +161,14 @@ def resolve_window(
     if mode.kind == "ytd":
         return date(selection.period.year, 1, 1), end
     if mode.kind == "all_time":
+        period_start = selection.period.first_day()
         if earliest is None:
-            return selection.period.first_day(), end
+            return period_start, end
+        if earliest > end:
+            # No transactions can be inside the selected window. Keep a valid,
+            # empty window instead of producing an inverted range or a
+            # non-positive denominator for an empty selection.
+            return period_start, end
         return date(earliest.year, earliest.month, 1), end
     assert mode.months is not None
     start_year = selection.period.year
@@ -194,12 +200,48 @@ def range_mode_options() -> tuple[tuple[str, str], ...]:
     )
 
 
+_SPANISH_MONTHS = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def inclusive_day_count(window_start: date, window_end: date) -> int:
+    """Return inclusive calendar days, or one for an already-empty inverted window."""
+    if window_end < window_start:
+        return 1
+    return (window_end - window_start).days + 1
+
+
+def format_window_label(window_start: date, window_end: date) -> str:
+    """Describe a resolved window in Spanish, e.g. ``Julio 2026`` or ``mar 2025 a jul 2026``."""
+    if window_end < window_start:
+        return "Sin movimientos en este período"
+    start_month = _SPANISH_MONTHS[window_start.month - 1]
+    end_month = _SPANISH_MONTHS[window_end.month - 1]
+    if (window_start.year, window_start.month) == (window_end.year, window_end.month):
+        return f"{start_month.capitalize()} {window_end.year}"
+    return f"{start_month[:3]} {window_start.year} a {end_month[:3]} {window_end.year}"
+
+
 __all__ = [
     "DashboardLabels",
     "DashboardSelection",
     "RangeMode",
     "YearMonth",
+    "format_window_label",
     "from_api_range",
+    "inclusive_day_count",
     "parse_card_filter",
     "parse_range_mode",
     "parse_selection",

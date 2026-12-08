@@ -1202,6 +1202,70 @@ async def test_dashboard_has_no_hidden_duplicates_or_fake_anomaly(client: AsyncC
 
 
 # ---------------------------------------------------------------------------
+# Range-aware labels and daily average (approved: inclusive full-range average)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_all_time_average_spans_full_selected_range_and_says_so(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """All-time daily average = total / inclusive calendar days from earliest month start to period end.
+
+    Earliest transaction 2025-03-05 resolves the window to 2025-03-01..2026-07-31 (518 days).
+    Total CLP 518,000 therefore averages CLP 1,000 per day, not 518,000 / 31.
+    """
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    categories = seeded_world["categories"]  # type: ignore[assignment]
+    groceries = categories["Groceries"]
+
+    async with session_factory() as session:
+        for txn_date in (date(2025, 3, 5), date(2026, 7, 5)):
+            _add_transaction(
+                session,
+                statement_id=statement_id,
+                merchant_id=merchant_id,
+                amount="259000.00",
+                txn_date=txn_date,
+                currency="CLP",
+                category_id=groceries.id,
+            )
+        await session.commit()
+
+    response = await client.get(
+        SECTIONS_PATH,
+        params={"period": "2026-07", "card_id": "all", "range_mode": "all_time"},
+    )
+    assert response.status_code == 200
+    body = response.text
+    assert "$ 1,000" in body
+    assert "÷ 518 días calendario" in body
+    assert "mar 2025 a jul 2026" in body
+    # The all-time window must not be labelled as the selected month.
+    assert "Total del rango" in body
+    assert "Total del mes" not in body
+
+
+@pytest.mark.asyncio
+async def test_current_month_average_uses_month_days_and_month_label(
+    client: AsyncClient,
+) -> None:
+    """Current-month selection keeps the month denominator and a Spanish month label."""
+    response = await client.get(
+        SECTIONS_PATH,
+        params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+    )
+    assert response.status_code == 200
+    body = response.text
+    assert "Julio 2026" in body
+    assert "÷ 31 días calendario" in body
+    assert "Total del mes" in body
+
+
+# ---------------------------------------------------------------------------
 # Seed provenance is stored but never rendered
 # ---------------------------------------------------------------------------
 

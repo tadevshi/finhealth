@@ -11,7 +11,7 @@
           <p class="text-sm font-medium text-accent-light">{{ range_label }} &middot; {{ card_label }}</p>
           <h1 class="font-display text-3xl font-bold tracking-[-0.75px] text-text-primary sm:text-4xl lg:text-5xl"
               data-testid="dashboard-title">
-            {{ period_label }}
+            {{ window_label|default(period_label) }}
           </h1>
           <p class="max-w-2xl text-sm leading-6 text-text-secondary sm:text-base">
             Live overview for the selected card, period, and range. Amounts stay separated by currency; no FX conversion is applied.

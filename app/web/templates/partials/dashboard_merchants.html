@@ -15,7 +15,7 @@
         Comercios top
       </h2>
       <p class="text-[13px] text-text-secondary mt-0.5">
-        {{ period_label }} &middot; {{ card_label }}
+        {{ window_label|default(period_label) }} &middot; {{ card_label }}
       </p>
     </div>
     <span class="font-mono text-[11px] font-semibold text-text-subtle
