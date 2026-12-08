@@ -1199,3 +1199,13 @@ async def test_dashboard_has_no_hidden_duplicates_or_fake_anomaly(client: AsyncC
     assert "anomaly" not in page
     assert "anomalias" not in page
     assert "estable" not in page
+
+
+@pytest.mark.asyncio
+async def test_theme_tokens_define_light_and_dark_palettes(client: AsyncClient) -> None:
+    """Tailwind tokens read CSS variables; ``:root`` is light and ``html.dark`` is the dark palette."""
+    body = (await client.get(DASHBOARD_PATH)).text
+    assert "--fh-canvas:" in body
+    assert ":root {" in body
+    assert "html.dark {" in body
+    assert "rgb(var(--fh-canvas) / <alpha-value>)" in body
