@@ -57,3 +57,6 @@ dmypy.json
 !/data/.gitkeep
 /uploads/*
 /.atl/
+# Local Pi runtime state
+.atl/
+.codegraph
