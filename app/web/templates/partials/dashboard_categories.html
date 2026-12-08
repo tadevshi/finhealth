@@ -78,7 +78,7 @@
               <span class="w-10 text-right font-mono text-xs text-text-subtle">
                 {{ "{:.0f}".format(pct_pct) }}%
               </span>
-              <span class="w-28 whitespace-nowrap text-right font-mono text-sm {% if is_zero %}text-text-subtle{% else %}font-bold text-text-primary{% endif %}"
+              <span class="min-w-[7rem] whitespace-nowrap text-right font-mono text-sm {% if is_zero %}text-text-subtle{% else %}font-bold text-text-primary{% endif %}"
                     data-testid="dashboard-categories-amount">
                 {% if cat.total_per_currency %}
                   {% for cur, amt in cat.total_per_currency.items() %}
@@ -90,8 +90,7 @@
               </span>
             </div>
           </div>
-          <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-container-higher"
-               aria-label="{{ cat.display_name }} share {{ width }}%">
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-container-higher">
             <div class="h-2 rounded-full {% if is_zero %}bg-border-strong{% else %}bg-accent{% endif %}"
                  style="width: {{ width }}%"
                  data-testid="dashboard-categories-bar"

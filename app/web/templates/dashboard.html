@@ -83,7 +83,10 @@
 {% block dashboard_footer %}{% endblock %}
 
 {% block content %}
-<div class="min-h-screen overflow-x-hidden bg-canvas py-6 lg:py-8 lg:pl-60" data-testid="dashboard-main">
+{# Single polite live region for HTMX results. It sits outside the swapped
+   root so it survives the outerHTML swap; the script below fills it. #}
+<p id="dashboard-status" role="status" aria-live="polite" class="sr-only"></p>
+<div class="min-h-screen bg-canvas py-6 lg:py-8 lg:pl-60" data-testid="dashboard-main">
   <div class="mx-auto max-w-[1136px] px-4 sm:px-6 lg:px-8" data-testid="dashboard-content-shell">
     {% include "partials/dashboard_sections.html" %}
   </div>

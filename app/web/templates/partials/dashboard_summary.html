@@ -43,7 +43,7 @@
 {% set recur_usd = recur_totals.get('USD') %}
 
 <div data-testid="dashboard-summary"
-     class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+     class="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1400px]:grid-cols-4">
 
   {# --- Card 1: Total del mes (CLP + USD) ------------------------- #}
   <div class="rounded-2xl border border-border bg-surface
@@ -134,9 +134,9 @@
   {# --- Card 3: Transacciones ------------------------------------ #}
   <div class="rounded-2xl border border-border bg-surface
               p-6 flex flex-col gap-4">
-    <h3 class="text-[13px] text-text-subtle font-medium">
+    <h2 class="text-[13px] text-text-subtle font-medium">
       Transacciones
-    </h3>
+    </h2>
     <div class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1">
         <p class="font-mono text-[26px] font-bold text-text-primary tracking-[-0.5px]">
@@ -165,9 +165,9 @@
      from the closed-set Subscriptions category in the window.     #}
   <div class="rounded-2xl border border-border bg-surface
               p-6 flex flex-col gap-4">
-    <h3 class="text-[13px] text-text-subtle font-medium">
+    <h2 class="text-[13px] text-text-subtle font-medium">
       Suscripciones
-    </h3>
+    </h2>
     <div class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1">
         <p class="font-mono text-[26px] font-bold text-text-primary tracking-[-0.5px]">

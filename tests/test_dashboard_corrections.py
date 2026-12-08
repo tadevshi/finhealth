@@ -59,6 +59,39 @@ def _render_template(path: Path, context: dict[str, Any]) -> str:
     return env.get_template(path.name).render(**context)
 
 
+def test_category_labels_break_only_at_normal_word_boundaries() -> None:
+    source = CATEGORIES_TEMPLATE.read_text(encoding="utf-8")
+    label = re.search(r'<span class="([^"]*)"[^>]*title="\{\{ cat\.display_name\|public_name \}\}"', source)
+    assert label is not None
+    classes = set(label.group(1).split())
+    assert "break-normal" in classes
+    assert "break-words" not in classes
+
+
+# C1 — 390px hero controls need inset, fit and un-clipped focus.
+@pytest.mark.asyncio
+async def test_dashboard_hero_controls_have_full_width_inset_and_unclipped_focus(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/dashboard")).text
+    hero_match = re.search(
+        r'<section[^>]*data-testid="dashboard-hero"[^>]*>(.*?)</section>', page, re.DOTALL
+    )
+    assert hero_match is not None
+    hero_tag = re.search(r"<section[^>]*data-testid=\"dashboard-hero\"[^>]*>", page)
+    assert hero_tag is not None
+    assert "overflow-visible" in _classes(hero_tag.group(0))
+    assert "overflow-hidden" not in _classes(hero_tag.group(0))
+    assert "p-5" in _classes(hero_tag.group(0)) or "p-6" in _classes(hero_tag.group(0))
+    hero = hero_match.group(1)
+    for control_id in ("dashboard-period", "dashboard-card-id", "dashboard-range-mode"):
+        classes = _classes(_tag_with_id(hero, control_id))
+        assert {"w-full", "min-w-0", "focus:ring-inset"} <= classes
+    refresh = _tag_with_id(hero, "dashboard-refresh")
+    assert {"w-full", "min-w-0", "focus:ring-inset"} <= _classes(refresh)
+
+
+# C2 — semantic primary-button colors meet WCAG AA in both schemes.
 def _css_block(source: str, selector: str) -> str:
     match = re.search(rf"{re.escape(selector)}\s*\{{(.*?)\}}", source, re.DOTALL)
     assert match is not None, f"missing CSS block {selector}"
@@ -254,6 +287,13 @@ def test_theme_css_has_system_media_fallback_and_explicit_overrides() -> None:
     assert re.search(r"html\.dark", source)
 
 
+# Focused regressions for the bounded independent-audit corrections.
+@pytest.mark.asyncio
+async def test_rendered_dashboard_has_no_empty_alpine_class_expression(client: AsyncClient) -> None:
+    page = (await client.get("/dashboard")).text
+    assert re.search(r':class="\s*"', page) is None
+
+
 def test_card_label_never_echoes_unmatched_or_invalid_card_id() -> None:
     import uuid
 
@@ -266,6 +306,24 @@ def test_card_label_never_echoes_unmatched_or_invalid_card_id() -> None:
     assert _card_label("not-a-uuid", []) == "Tarjeta no disponible"
     assert missing_card_id not in _card_label(missing_card_id, [])
     assert "not-a-uuid" not in _card_label("not-a-uuid", [])
+
+
+def test_primary_button_focus_ring_uses_on_primary_and_aa_contrast() -> None:
+    source = BASE_TEMPLATE.read_text(encoding="utf-8")
+    for selector in (":root", "html.dark"):
+        block = _css_block(source, selector)
+        on_primary = _css_triplet(block, "on-primary")
+        assert _contrast(on_primary, _css_triplet(block, "primary")) >= 3, selector
+        assert _contrast(on_primary, _css_triplet(block, "primary-soft")) >= 3, selector
+
+    dashboard_sections = (
+        ROOT / "app" / "web" / "templates" / "partials" / "dashboard_sections.html"
+    ).read_text(encoding="utf-8")
+    refresh = re.search(r'<button[^>]*id="dashboard-refresh"[^>]*>', dashboard_sections)
+    assert refresh is not None
+    classes = _classes(refresh.group(0))
+    assert "focus:ring-on-primary" in classes
+    assert "focus:ring-primary" not in classes
 
 
 def test_dark_recurring_swatches_have_accessible_foregrounds_and_border_contrast() -> None:
