@@ -122,6 +122,41 @@ def _contrast(left: tuple[int, int, int], right: tuple[int, int, int]) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+# C3 — persistent visible failure + retry; preserve controls/focus; clear on success.
+@pytest.mark.asyncio
+async def test_dashboard_htmx_failure_is_visible_with_retry_and_safe_focus_restore(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/dashboard")).text
+    error_tag = _tag_with_id(page, "dashboard-update-error")
+    assert "hidden" in error_tag
+    assert "sr-only" not in _classes(error_tag)
+    assert re.search(r'\brole="alert"', error_tag)
+    error_start = page.index(error_tag)
+    error_fragment = page[error_start : error_start + 1200]
+    assert "No se pudo actualizar el panel" in error_fragment
+    assert "Los resultados anteriores siguen visibles" in error_fragment
+    retry_match = re.search(
+        r'<button[^>]*id="dashboard-update-retry"[^>]*>(.*?)</button>', error_fragment, re.DOTALL
+    )
+    assert retry_match is not None
+    retry_tag = retry_match.group(0)
+    assert re.search(r'\btype="button"', retry_tag)
+    assert retry_match.group(1).strip() == "Reintentar"
+
+    script = page[page.rfind("<script>") :]
+    assert "function showUpdateFailure" in script
+    assert "function clearUpdateFailure" in script
+    assert "function restoreFocusIfDisplaced" in script
+    assert "htmx:responseError" in script
+    assert "htmx:sendError" in script
+    assert "htmx:timeout" in script
+    assert "dashboard-update-retry" in script
+    assert "userMovedFocus" in script
+    assert "currentActive === restoreFocusTarget" in script
+    assert "restoreFocusIfDisplaced()" in script
+
+
 # C4 — theme control has stable localized accessible name + pressed state.
 @pytest.mark.asyncio
 async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
@@ -362,3 +397,43 @@ def test_dark_recurring_swatches_have_accessible_foregrounds_and_border_contrast
     for swatch_name in ("danger", "success", "accent", "info", "warning"):
         swatch = _css_triplet(light, swatch_name)
         assert _contrast((255, 255, 255), swatch) >= 4.5, swatch_name
+
+
+# C9 — restore displaced focus only; never steal focus moved while HTMX is pending.
+@pytest.mark.asyncio
+async def test_focus_restoration_respects_user_tab_navigation_and_only_restores_displacement(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/dashboard")).text
+    script = page[page.rfind("<script>") :]
+    assert re.search(r"document\.addEventListener\(['\"]keydown['\"]", script)
+    assert re.search(r"event\.key\s*===\s*['\"]Tab['\"]", script)
+    assert re.search(r"if\s*\([^)]*userMovedFocus[^)]*\).*return", script, re.DOTALL)
+    assert re.search(r"if\s*\(currentActive\s*===\s*restoreFocusTarget\).*return", script, re.DOTALL)
+    assert re.search(
+        r"currentActive[\s\S]*currentActive\s*!==\s*restoreFocusTarget[\s\S]*currentActive\s*!==\s*document\.body",
+        script,
+    )
+    assert re.search(
+        r"currentActive\s*===\s*document\.body[\s\S]*restoreFocusId[\s\S]*\.focus\(\)",
+        script,
+    ) or re.search(r"restoreFocusId[\s\S]*\.focus\(\)", script)
+
+
+@pytest.mark.asyncio
+async def test_dashboard_no_htmx_fallback_prevents_native_submit_and_shows_failure(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/dashboard")).text
+    script_start = page.rfind("<script>")
+    script = page[script_start : page.index("</script>", script_start)]
+
+    assert "form.requestSubmit()" not in script
+    assert re.search(
+        r"addEventListener\(['\"]submit['\"][\s\S]*if\s*\(!window\.htmx\)[\s\S]*event\.preventDefault\(\)[\s\S]*showUpdateFailure",
+        script,
+    )
+    assert re.search(
+        r"if\s*\(window\.htmx\s*&&\s*form\)[\s\S]*else\s*\{\s*showUpdateFailure\(\);\s*\}",
+        script,
+    )

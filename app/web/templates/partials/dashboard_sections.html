@@ -1,4 +1,6 @@
 {% set total_map = summary.total_per_currency if summary.total_per_currency is defined else {} %}
+{# The root carries the announcement text read by the page script after each
+   HTMX swap (see dashboard.html). #}
 <div id="dashboard-sections"
      data-testid="dashboard-sections-target"
      data-status-message="Panel actualizado: {{ window_label|default(period_label) }}. Tarjeta: {{ card_label }}. Rango: {{ range_label }}."
