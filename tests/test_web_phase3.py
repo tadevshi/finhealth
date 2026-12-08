@@ -1201,6 +1201,55 @@ async def test_dashboard_has_no_hidden_duplicates_or_fake_anomaly(client: AsyncC
     assert "estable" not in page
 
 
+# ---------------------------------------------------------------------------
+# Seed provenance is stored but never rendered
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_seed_provenance_markers_never_reach_rendered_names(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Demo-seed ownership markers stay in the DB and are stripped from every rendered name."""
+    from app.cli import seed_demo
+
+    bank_id = seeded_world["bank_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+
+    async with session_factory() as session:
+        bank = await session.get(Bank, bank_id)
+        assert bank is not None
+        bank.display_name = seed_demo._marked_text("Dashboard Web Bank", "bank/santander_cl")
+        merchant = await session.get(Merchant, merchant_id)
+        assert merchant is not None
+        merchant.name = seed_demo._marked_text("Jumbo", "merchant/jumbo")
+        _add_transaction(
+            session,
+            statement_id=statement_id,
+            merchant_id=merchant_id,
+            amount="10000.00",
+            txn_date=date(2026, 7, 5),
+            currency="CLP",
+        )
+        await session.commit()
+
+    page = (await client.get(DASHBOARD_PATH, params={"period": "2026-07"})).text
+    sections = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+        )
+    ).text
+    for body in (page, sections):
+        assert seed_demo.SEED_PROVENANCE not in body
+        assert "[finhealth-demo-seed" not in body
+    assert "Jumbo" in sections
+    assert "Dashboard Web Bank" in page
+
+
 @pytest.mark.asyncio
 async def test_theme_toggle_is_available_on_mobile_and_desktop_with_pressed_state(
     client: AsyncClient,
@@ -1221,3 +1270,164 @@ async def test_theme_tokens_define_light_and_dark_palettes(client: AsyncClient) 
     assert ":root {" in body
     assert "html.dark {" in body
     assert "rgb(var(--fh-canvas) / <alpha-value>)" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_page_hides_demo_seed_labels_from_descriptions(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Seed-owned transaction rows show their description without the internal ' seed' label."""
+    from app.cli import seed_demo
+
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    async with session_factory() as session:
+        txn = Transaction(
+            statement_id=statement_id,
+            date=date(2026, 7, 5),
+            description="netflix Subscriptions seed",
+            amount=Decimal("11900.00"),
+            currency="CLP",
+            low_confidence=False,
+            raw_json={"seed_provenance": seed_demo.SEED_PROVENANCE, "stable_key": "transaction/t"},
+        )
+        txn.merchant_id = merchant_id
+        session.add(txn)
+        await session.commit()
+
+    body = (await client.get("/transactions")).text
+    assert "netflix Subscriptions seed" not in body
+    assert "netflix Subscriptions" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_legacy_category_provenance_uses_public_name_without_changing_raw_source(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Legacy low-confidence category labels are rendered through public_name only."""
+    from app.cli import seed_demo
+
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    raw_category = seed_demo._marked_text("Legacy category", "x")
+    txn_id = uuid.uuid4()
+    async with session_factory() as session:
+        session.add(
+            Transaction(
+                id=txn_id,
+                statement_id=statement_id,
+                merchant_id=merchant_id,
+                date=date(2026, 7, 5),
+                description="Legacy category check",
+                amount=Decimal("1000.00"),
+                currency="CLP",
+                category=raw_category,
+                category_id=None,
+                low_confidence=True,
+                raw_json={"source": "legacy"},
+            )
+        )
+        await session.commit()
+
+    body = (await client.get("/transactions")).text
+    assert raw_category not in body
+    assert seed_demo.SEED_PROVENANCE not in body
+    assert re.search(r'<option value="" selected>\s*Legacy category\s*</option>', body) or re.search(
+        r'<option value=""[^>]*selected[^>]*>\s*Legacy category\s*</option>', body
+    )
+
+    async with session_factory() as session:
+        stored = await session.get(Transaction, txn_id)
+        assert stored is not None
+        assert stored.category == raw_category
+
+    json_response = await client.get("/api/v1/transactions", params={"page_size": 200})
+    assert json_response.status_code == 200
+    matching = next(item for item in json_response.json() if item["id"] == str(txn_id))
+    assert matching["category"] == raw_category
+
+
+@pytest.mark.asyncio
+async def test_transactions_category_filter_uses_public_name_without_changing_raw_source_or_json(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """The category filter strips seed provenance from its label, not its submitted UUID or raw data."""
+    from app.cli import seed_demo
+
+    del seeded_world
+    async with session_factory() as session:
+        result = await session.execute(select(Category).where(Category.name == "Groceries"))
+        category = result.scalar_one()
+        category_id = category.id
+        raw_display_name = seed_demo._marked_text(category.display_name, "category/Groceries")
+        category.display_name = raw_display_name
+        await session.commit()
+
+    body = (await client.get("/transactions")).text
+    category_option = re.search(
+        rf'<option value="{category_id}"[^>]*>\s*(.*?)\s*</option>', body, re.DOTALL
+    )
+    assert category_option is not None
+    assert category_option.group(1) == "Groceries"
+    assert raw_display_name not in body
+    assert seed_demo.SEED_PROVENANCE not in body
+    assert "[finhealth-demo-seed" not in body
+
+    async with session_factory() as session:
+        reloaded = await session.get(Category, category_id)
+        assert reloaded is not None
+        assert reloaded.display_name == raw_display_name
+
+    json_response = await client.get("/api/v1/categories")
+    assert json_response.status_code == 200
+    matching = next(item for item in json_response.json() if item["id"] == str(category_id))
+    assert matching["display_name"] == raw_display_name
+
+
+@pytest.mark.asyncio
+async def test_upload_bank_display_name_is_public_but_value_and_json_remain_raw(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Bank display sanitization never changes submitted bank value, stored data, or API output."""
+    from app.cli import seed_demo
+
+    bank_id = seeded_world["bank_id"]  # type: ignore[arg-type]
+    async with session_factory() as session:
+        bank = await session.get(Bank, bank_id)
+        assert bank is not None
+        bank_name = bank.name
+        raw_display_name = seed_demo._marked_text(bank.display_name, "bank/dashboard_web_bank")
+        bank.display_name = raw_display_name
+        await session.commit()
+
+    body = (await client.get("/upload")).text
+    assert raw_display_name not in body
+    assert seed_demo.SEED_PROVENANCE not in body
+    assert "[finhealth-demo-seed" not in body
+    bank_option = re.search(
+        rf'<option value="{re.escape(bank_name)}"[^>]*>\s*(.*?)\s*</option>', body, re.DOTALL
+    )
+    assert bank_option is not None
+    assert bank_option.group(1) == "Dashboard Web Bank"
+    assert f'value="{bank_name}"' in bank_option.group(0)
+    assert f'value="{raw_display_name}"' not in body
+
+    async with session_factory() as session:
+        stored = await session.get(Bank, bank_id)
+        assert stored is not None
+        assert stored.name == bank_name
+        assert stored.display_name == raw_display_name
+
+    json_response = await client.get("/api/v1/banks")
+    assert json_response.status_code == 200
+    matching = next(item for item in json_response.json() if item["id"] == str(bank_id))
+    assert matching["name"] == bank_name
+    assert matching["display_name"] == raw_display_name

@@ -170,7 +170,7 @@
                 {% for cat in categories %}
                 <option value="{{ cat.id }}"
                         {% if cat.id in filters.category_id %}selected{% endif %}>
-                    {{ cat.display_name }}
+                    {{ cat.display_name|public_name }}
                 </option>
                 {% endfor %}
             </select>

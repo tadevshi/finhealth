@@ -62,7 +62,7 @@
             <option value="all" {% if selected_card_id == 'all' %}selected{% endif %}>Todas</option>
             {% for card in cards %}
               <option value="{{ card.id }}" {% if selected_card_id == card.id|string %}selected{% endif %}>
-                {{ card.bank.display_name }} &mdash; {{ card.card_number_masked }}
+                {{ card.bank.display_name|public_name }} &mdash; {{ card.card_number_masked }}
               </option>
             {% endfor %}
           </select>

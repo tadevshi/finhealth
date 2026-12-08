@@ -32,14 +32,15 @@
     </tr>
 {% else %}
     {% for txn in transactions %}
-    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800"
+    {% set row_description = ((txn.description|public_description(txn.raw_json))|public_name)|trim %}
+    <tr class="hover:bg-surface-container-high"
         data-testid="transaction-row">
         <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">
             {{ txn.date.isoformat() }}
         </td>
         <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200"
             data-testid="transaction-description">
-            {{ txn.description }}
+            {{ txn.description|public_description(txn.raw_json) }}
         </td>
         <td class="px-4 py-2 text-sm text-right whitespace-nowrap
                    {% if txn.amount < 0 %}text-red-700 dark:text-red-400{% else %}text-gray-700 dark:text-gray-200{% endif %}"
@@ -93,7 +94,7 @@
                 <option value=""
                         {% if txn.category_id is none or txn.category_id not in categories|map(attribute='id')|list %}selected{% endif %}>
                     {%- if txn.category_id is none and txn.category and txn.low_confidence -%}
-                        {{ txn.category }}
+                        {{ txn.category|public_name }}
                     {%- else -%}
                         —
                     {%- endif -%}
@@ -101,7 +102,7 @@
                 {% for cat in categories %}
                 <option value="{{ cat.id }}"
                         {% if txn.category_id is not none and txn.category_id == cat.id %}selected{% endif %}>
-                    {{ cat.display_name }}
+                    {{ cat.display_name|public_name }}
                 </option>
                 {% endfor %}
             </select>

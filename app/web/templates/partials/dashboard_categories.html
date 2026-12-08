@@ -69,9 +69,9 @@
             <div class="flex min-w-0 items-center gap-3">
               <span class="h-2.5 w-2.5 flex-none rounded-full
                            {% if is_zero %}bg-border-strong{% else %}bg-accent-light{% endif %}"></span>
-              <span class="truncate text-sm {% if is_zero %}text-text-subtle{% else %}font-medium text-text-primary{% endif %}"
-                    title="{{ cat.display_name }}">
-                {{ cat.display_name }}
+              <span class="min-w-0 break-normal text-sm {% if is_zero %}text-text-subtle{% else %}font-medium text-text-primary{% endif %}"
+                    title="{{ cat.display_name|public_name }}">
+                {{ cat.display_name|public_name }}
               </span>
             </div>
             <div class="flex flex-none items-center gap-3">

@@ -60,7 +60,7 @@
     <ul class="flex flex-col divide-y divide-border"
         data-testid="dashboard-recurring-list">
       {% for txn in recurring %}
-        {% set merch_name = txn.merchant_name or txn.description %}
+        {% set merch_name = (txn.merchant_name or txn.description)|public_name %}
         {% set initial = merch_name[0]|upper if merch_name else '?' %}
         {% set colors = ['bg-danger', 'bg-success', 'bg-accent', 'bg-info', 'bg-warning'] %}
         {% set swatch = colors[loop.index0 % colors|length] %}

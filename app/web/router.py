@@ -41,6 +41,7 @@ from app.services.dashboard_selection import (
     range_mode_options,
     resolve_window,
 )
+from app.web.display import install_public_filters, strip_seed_provenance
 
 # Templates directory resolved relative to this file so the router
 # works regardless of the working directory the app is launched from
@@ -48,6 +49,8 @@ from app.services.dashboard_selection import (
 # ``app.main`` for the static files mount.
 TEMPLATES_DIR: Path = Path(__file__).parent / "templates"
 templates: Jinja2Templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# Names and descriptions are rendered without internal demo-seed markers.
+install_public_filters(templates.env.filters)
 
 web_router: APIRouter = APIRouter(tags=["web"])
 
