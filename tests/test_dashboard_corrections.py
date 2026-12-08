@@ -54,6 +54,43 @@ def _contrast(left: tuple[int, int, int], right: tuple[int, int, int]) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+# C4 — theme control has stable localized accessible name + pressed state.
+@pytest.mark.asyncio
+async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
+    client: AsyncClient,
+) -> None:
+    dashboard = (await client.get("/dashboard")).text
+    dashboard_toggles = re.findall(
+        r'<button[^>]*data-testid="dark-mode-toggle"[^>]*>(.*?)</button>', dashboard, re.DOTALL
+    )
+    assert len(dashboard_toggles) == 2
+    for button in re.finditer(
+        r'<button[^>]*data-testid="dark-mode-toggle"[^>]*>(.*?)</button>', dashboard, re.DOTALL
+    ):
+        assert button.group(1).strip() == "Modo oscuro"
+        assert "aria-pressed" in button.group(0)
+        assert "aria-label" not in button.group(0)
+    assert "Dark mode" not in dashboard.replace("Modo oscuro", "")
+
+    transactions = (await client.get("/transactions")).text
+    transactions_toggle = re.search(
+        r'<button[^>]*data-testid="dark-mode-toggle"[^>]*>(.*?)</button>', transactions, re.DOTALL
+    )
+    assert transactions_toggle is not None
+    assert transactions_toggle.group(1).strip() == "Dark mode"
+    assert "aria-pressed" in transactions_toggle.group(0)
+    assert "Modo oscuro" not in transactions_toggle.group(0)
+
+    upload = (await client.get("/upload")).text
+    upload_toggle = re.search(
+        r'<button[^>]*data-testid="dark-mode-toggle"[^>]*>(.*?)</button>', upload, re.DOTALL
+    )
+    assert upload_toggle is not None
+    assert upload_toggle.group(1).strip() == "Dark mode"
+    assert "aria-pressed" in upload_toggle.group(0)
+    assert "Modo oscuro" not in upload_toggle.group(0)
+
+
 # C11a — prepaint reads OS preference even when localStorage throws.
 def test_theme_prepaint_falls_back_to_os_preference_when_storage_throws() -> None:
     source = BASE_TEMPLATE.read_text(encoding="utf-8")

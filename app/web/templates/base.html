@@ -249,17 +249,65 @@
     <script>
         document.addEventListener('alpine:init', function () {
             window.Alpine.data('darkMode', function () {
+                var systemPrefersDark = { matches: false, addEventListener: function () {} };
+                try {
+                    systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+                } catch (err) {
+                    /* Keep a safe light fallback when matchMedia is unavailable. */
+                }
+
+                function readStoredTheme() {
+                    try {
+                        var saved = localStorage.getItem('theme');
+                        return saved === 'dark' || saved === 'light' ? saved : null;
+                    } catch (err) {
+                        return null;
+                    }
+                }
+
+                /* Session state mirrors persisted state when storage works and
+                   preserves an explicit in-memory choice when it does not.
+                   null = no session choice; 'system' = explicit return to OS. */
+                var sessionOverride = null;
+
                 return {
                     isDark: document.documentElement.classList.contains('dark'),
-                    toggle: function () {
-                        this.isDark = !this.isDark;
-                        try {
-                            localStorage.setItem('theme', this.isDark ? 'dark' : 'light');
-                        } catch (err) {
-                            /* localStorage unavailable — toggle still
-                               affects the current session. */
+                    init: function () {
+                        var self = this;
+                        function syncSystemPreference() {
+                            if (sessionOverride === 'dark' || sessionOverride === 'light') { return; }
+                            if (sessionOverride !== 'system' && readStoredTheme() !== null) { return; }
+                            self.isDark = systemPrefersDark.matches;
+                            document.documentElement.classList.toggle('dark', self.isDark);
+                            document.documentElement.classList.toggle('light', false);
                         }
-                        document.documentElement.classList.toggle('dark', this.isDark);
+                        if (systemPrefersDark.addEventListener) {
+                            systemPrefersDark.addEventListener('change', syncSystemPreference);
+                        } else if (systemPrefersDark.addListener) {
+                            systemPrefersDark.addListener(syncSystemPreference);
+                        }
+                    },
+                    toggle: function () {
+                        /* The target is the opposite of what is rendered now. An
+                           override equal to the system preference is not stored, so
+                           the page keeps following the OS when the user undoes a choice. */
+                        var target = !this.isDark;
+                        var storedOverride = target === systemPrefersDark.matches
+                            ? null
+                            : (target ? 'dark' : 'light');
+                        sessionOverride = storedOverride === null ? 'system' : storedOverride;
+                        try {
+                            if (storedOverride === null) {
+                                localStorage.removeItem('theme');
+                            } else {
+                                localStorage.setItem('theme', storedOverride);
+                            }
+                        } catch (err) {
+                            /* localStorage unavailable: the toggle still applies to this page. */
+                        }
+                        this.isDark = target;
+                        document.documentElement.classList.toggle('dark', target);
+                        document.documentElement.classList.toggle('light', storedOverride === 'light');
                     },
                 };
             });
@@ -327,15 +375,15 @@
                 <button
                     type="button"
                     data-testid="dark-mode-toggle"
-                    aria-label="Toggle dark mode"
-                    class="order-2 shrink-0 px-3 py-1.5 rounded-md text-sm font-medium
+                    :aria-pressed="isDark ? 'true' : 'false'"
+                    :class="isDark ? 'ring-1 ring-accent/60' : ''"
+                    class="order-2 min-h-11 shrink-0 px-3 py-1.5 rounded-md text-sm font-medium
                            bg-surface-container-high hover:bg-surface-container-higher
                            text-text-primary
                            focus:outline-none focus:ring-2 focus:ring-offset-2
                            focus:ring-accent sm:order-3"
                     @click="toggle()"
-                    x-text="isDark ? '☀ Light' : '☾ Dark'"
-                ></button>
+                >{% block theme_toggle_label %}Dark mode{% endblock %}</button>
             </div>
         </header>
         {% endblock %}

@@ -1202,6 +1202,18 @@ async def test_dashboard_has_no_hidden_duplicates_or_fake_anomaly(client: AsyncC
 
 
 @pytest.mark.asyncio
+async def test_theme_toggle_is_available_on_mobile_and_desktop_with_pressed_state(
+    client: AsyncClient,
+) -> None:
+    """Both dashboard toggles expose a stable name and a pressed state; no label-state duplication."""
+    body = (await client.get(DASHBOARD_PATH)).text
+    assert body.count('data-testid="dark-mode-toggle"') == 2
+    assert body.count("aria-pressed") == 2
+    assert 'aria-label="Toggle dark mode"' not in body
+    assert "Modo oscuro" in body
+
+
+@pytest.mark.asyncio
 async def test_theme_tokens_define_light_and_dark_palettes(client: AsyncClient) -> None:
     """Tailwind tokens read CSS variables; ``:root`` is light and ``html.dark`` is the dark palette."""
     body = (await client.get(DASHBOARD_PATH)).text
