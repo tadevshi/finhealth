@@ -14,7 +14,7 @@
             {{ window_label|default(period_label) }}
           </h1>
           <p class="max-w-2xl text-sm leading-6 text-text-secondary sm:text-base">
-            Live overview for the selected card, period, and range. Amounts stay separated by currency; no FX conversion is applied.
+            Resumen en vivo de la tarjeta, el período y el rango seleccionados. Los montos se muestran separados por moneda; no se aplica conversión de divisas.
           </p>
         </div>
 
@@ -34,7 +34,7 @@
         {% else %}
         <div class="rounded-2xl border border-dashed border-border-strong bg-surface-container p-4 text-sm text-text-secondary"
              data-testid="dashboard-hero-empty">
-          No transactions found for this selection yet. The sections below remain available with data-backed empty states.
+          Sin transacciones para esta selección todavía. Las secciones inferiores siguen disponibles con estados vacíos basados en datos.
         </div>
         {% endif %}
       </div>

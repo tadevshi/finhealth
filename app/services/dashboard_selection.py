@@ -181,22 +181,22 @@ def resolve_window(
 
 def range_mode_label(mode: RangeMode) -> str:
     if mode.kind == "current":
-        return "Current month"
+        return "Mes seleccionado"
     if mode.kind == "ytd":
-        return "Year to date"
+        return "Año a la fecha"
     if mode.kind == "all_time":
-        return "All time"
-    return f"Last {mode.months} months"
+        return "Histórico completo"
+    return f"Últimos {mode.months} meses"
 
 
 def range_mode_options() -> tuple[tuple[str, str], ...]:
     return (
-        ("current", "Current month"),
-        ("rolling_3", "Last 3 months"),
-        ("rolling_6", "Last 6 months"),
-        ("rolling_12", "Last 12 months"),
-        ("ytd", "YTD"),
-        ("all_time", "All time"),
+        ("current", "Mes seleccionado"),
+        ("rolling_3", "Últimos 3 meses"),
+        ("rolling_6", "Últimos 6 meses"),
+        ("rolling_12", "Últimos 12 meses"),
+        ("ytd", "Año a la fecha"),
+        ("all_time", "Histórico completo"),
     )
 
 

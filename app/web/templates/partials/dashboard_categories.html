@@ -35,7 +35,7 @@
   <div class="flex items-center justify-between">
     <h2 class="font-display text-lg font-semibold text-text-primary
                tracking-[-0.25px]">
-      Distribucion por categoria
+      Distribución por categoría
     </h2>
     <span class="font-mono text-[11px] font-semibold text-text-subtle
                  tracking-[1px]">
@@ -46,13 +46,13 @@
   {% if categories|length == 0 %}
     <p class="text-sm text-text-subtle"
        data-testid="dashboard-categories-empty">
-      No hay categorias para mostrar.
+      No hay categorías para mostrar.
     </p>
   {% else %}
     {% if total_txns.v == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
          data-testid="dashboard-categories-empty">
-      No category spend for this selection. All 12 categories are still shown so the closed-set dashboard remains stable.
+      Sin gasto en categorías para esta selección. Se muestran las 12 categorías para mantener el panel consistente.
     </div>
     {% endif %}
     <ul class="flex flex-col gap-2"

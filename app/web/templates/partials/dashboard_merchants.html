@@ -12,7 +12,7 @@
     <div>
       <h2 class="font-display text-lg font-semibold text-text-primary
                  tracking-[-0.25px]">
-        Comercios top
+        Comercios principales
       </h2>
       <p class="text-[13px] text-text-secondary mt-0.5">
         {{ window_label|default(period_label) }} &middot; {{ card_label }}
@@ -20,14 +20,14 @@
     </div>
     <span class="font-mono text-[11px] font-semibold text-text-subtle
                  tracking-[1px]">
-      Top {{ merchants|length }}
+      {{ merchants|length }} principales
     </span>
   </div>
 
   {% if merchants|length == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
        data-testid="dashboard-merchants-empty">
-      No merchants have transactions for this selection yet. Import matching statements or change the filters to populate the ranking.
+      Ningún comercio tiene transacciones en esta selección todavía. Importa estados de cuenta coincidentes o cambia los filtros para llenar el ranking.
     </div>
   {% else %}
     <ul class="flex flex-col divide-y divide-border"
@@ -50,7 +50,7 @@
               </p>
               <p class="text-xs text-text-subtle"
                  data-testid="dashboard-merchants-meta">
-                {{ merch.transaction_count }} compras
+                {{ merch.transaction_count }} {% if merch.transaction_count == 1 %}compra{% else %}compras{% endif %}
               </p>
             </div>
           </div>
@@ -58,7 +58,7 @@
                data-testid="dashboard-merchants-amounts">
             {% for cur, amt in merch.total_per_currency.items() %}
               <div>
-                {% if cur == 'CLP' %}$ {{ "{:,.0f}".format(amt) }}{% else %}$ {{ "{:,.2f}".format(amt) }}{% endif %}
+                {{ cur }} $ {% if cur == 'CLP' %}{{ "{:,.0f}".format(amt) }}{% else %}{{ "{:,.2f}".format(amt) }}{% endif %}
               </div>
             {% endfor %}
           </div>

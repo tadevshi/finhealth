@@ -12,6 +12,7 @@ from app.services.dashboard_selection import (
     from_api_range,
     inclusive_day_count,
     parse_selection,
+    range_mode_options,
     resolve_window,
 )
 
@@ -73,7 +74,20 @@ def test_labels_are_dynamic() -> None:
 
     assert labels.period_label == "July 2026"
     assert labels.card_label == "Todas"
-    assert labels.range_label == "Last 12 months"
+    assert labels.range_label == "Últimos 12 meses"
+
+
+def test_range_options_are_spanish_user_copy() -> None:
+    """Range picker copy follows the dashboard's Spanish (Chile) UI language."""
+    options = dict(range_mode_options())
+    assert options == {
+        "current": "Mes seleccionado",
+        "rolling_3": "Últimos 3 meses",
+        "rolling_6": "Últimos 6 meses",
+        "rolling_12": "Últimos 12 meses",
+        "ytd": "Año a la fecha",
+        "all_time": "Histórico completo",
+    }
 
 
 def test_window_label_names_the_resolved_span_not_the_selected_month() -> None:

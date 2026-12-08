@@ -33,7 +33,7 @@
    ``<html>`` element below exist so Alpine can update the class on
    toggle without re-reading localStorage manually.
 --------------------------------------------------------------------------- #}
-<html lang="en" x-data="darkMode" :class="{ 'dark': isDark }">
+<html lang="{% block html_lang %}en{% endblock %}" x-data="darkMode" :class="{ 'dark': isDark }">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

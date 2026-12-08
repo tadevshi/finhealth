@@ -18,12 +18,45 @@ from app.services.dashboard_selection import (
     inclusive_day_count,
     resolve_window,
 )
+from app.web.display import install_public_filters
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_TEMPLATE = ROOT / "app" / "web" / "templates" / "base.html"
 SUMMARY_TEMPLATE = ROOT / "app" / "web" / "templates" / "partials" / "dashboard_summary.html"
 MERCHANTS_TEMPLATE = ROOT / "app" / "web" / "templates" / "partials" / "dashboard_merchants.html"
 CATEGORIES_TEMPLATE = ROOT / "app" / "web" / "templates" / "partials" / "dashboard_categories.html"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_navigation_and_count_copy_are_chilean_spanish(client: AsyncClient) -> None:
+    page = (await client.get("/dashboard")).text
+
+    assert '<html lang="es-CL"' in page
+    assert re.search(r"<title>.*?Resumen</title>", page)
+    navs = re.findall(r"<nav\b[^>]*aria-label=\"Navegación principal\"[^>]*>(.*?)</nav>", page, re.DOTALL)
+    assert len(navs) == 2
+    for nav in navs:
+        labels = re.findall(r"<a\b[^>]*>(.*?)</a>", nav, re.DOTALL)
+        normalized_labels = [re.sub(r"\s+", " ", label).strip() for label in labels]
+        assert normalized_labels[:3] == ["Resumen", "Transacciones", "Cargar cartola"]
+    assert "Subscriptions" in page
+
+
+def _tag_with_id(html: str, element_id: str) -> str:
+    match = re.search(rf"<[a-zA-Z][^>]*\bid=\"{re.escape(element_id)}\"[^>]*>", html)
+    assert match is not None, f"missing element id={element_id!r}"
+    return match.group(0)
+
+
+def _classes(tag: str) -> set[str]:
+    match = re.search(r'\bclass="([^"]*)"', tag)
+    return set(match.group(1).split()) if match else set()
+
+
+def _render_template(path: Path, context: dict[str, Any]) -> str:
+    env = Environment(loader=FileSystemLoader(str(path.parent)), autoescape=True)
+    install_public_filters(env.filters)
+    return env.get_template(path.name).render(**context)
 
 
 def _css_block(source: str, selector: str) -> str:
@@ -93,6 +126,67 @@ async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
     assert "Modo oscuro" not in upload_toggle.group(0)
 
 
+# C7 — +N% beneath a multi-month total is explicitly month-vs-month, not range change.
+def test_comparison_copy_names_month_over_month_comparator_without_changing_value() -> None:
+    body = _render_template(
+        SUMMARY_TEMPLATE,
+        {
+            "summary": {
+                "total_per_currency": {"CLP": 100},
+                "comparison_to_prev_period_pct_per_currency": {"CLP": 88},
+                "transaction_count": 1,
+                "transaction_count_per_currency": {"CLP": 1},
+                "daily_avg_per_currency": {"CLP": 1},
+            },
+            "window_label": "ene 2026 a jul 2026",
+            "period_label": "Julio 2026",
+            "window_day_count": 212,
+            "selected_range_mode": "rolling_6",
+            "txn_count": 1,
+        },
+    )
+    match = re.search(
+        r'data-testid="dashboard-summary-comparison"[^>]*>(.*?)</p>', body, re.DOTALL
+    )
+    assert match is not None
+    comparison = re.sub(r"\s+", " ", match.group(1)).strip()
+    assert "+88.0%" in comparison
+    assert re.search(r"mes\s+vs\s+mes|mes\s+actual\s+vs\s+mes\s+anterior", comparison, re.I)
+    assert re.search(r"mes\s+actual\s+vs\s+mes\s+anterior", comparison, re.I)
+    assert not re.search(r"rango.*total|total.*rango|total-range", comparison, re.I)
+
+
+# C8 — per-currency merchant amounts name CLP/USD rather than relying on `$`.
+def test_merchant_amounts_include_explicit_currency_codes_and_values() -> None:
+    body = _render_template(
+        MERCHANTS_TEMPLATE,
+        {
+            "merchants": [
+                {
+                    "merchant_id": "m1",
+                    "display_name": "Mercado",
+                    "transaction_count": 2,
+                    "total_per_currency": {"CLP": 12345, "USD": 12.34},
+                }
+            ],
+            "window_label": "Julio 2026",
+            "card_label": "Todas",
+        },
+    )
+    amounts = re.search(
+        r'data-testid="dashboard-merchants-amounts"[^>]*>(.*?)</div>\s*</li>',
+        body,
+        re.DOTALL,
+    )
+    assert amounts is not None
+    rendered = re.sub(r"\s+", " ", amounts.group(1)).strip()
+    assert re.search(r"\bCLP\b", rendered)
+    assert re.search(r"\bUSD\b", rendered)
+    assert "12,345" in rendered
+    assert "12.34" in rendered
+    assert rendered.count("$") == 2
+
+
 # C10 — empty all-time window after earliest transaction is valid and non-inverted.
 def test_all_time_when_earliest_transaction_is_after_selected_period_is_valid_empty_window() -> None:
     period = YearMonth.parse("2026-01")
@@ -158,6 +252,20 @@ def test_theme_css_has_system_media_fallback_and_explicit_overrides() -> None:
     # Stored light must win over a dark system preference; stored dark wins over light.
     assert re.search(r"html\.light", source)
     assert re.search(r"html\.dark", source)
+
+
+def test_card_label_never_echoes_unmatched_or_invalid_card_id() -> None:
+    import uuid
+
+    from app.web.router import _card_label
+
+    missing_card_id = str(uuid.uuid4())
+    assert _card_label("all", []) == "Todas las tarjetas"
+    assert _card_label(missing_card_id, []) == "Tarjeta no disponible"
+    assert _card_label(str(uuid.uuid4()), []) == "Tarjeta no disponible"
+    assert _card_label("not-a-uuid", []) == "Tarjeta no disponible"
+    assert missing_card_id not in _card_label(missing_card_id, [])
+    assert "not-a-uuid" not in _card_label("not-a-uuid", [])
 
 
 def test_dark_recurring_swatches_have_accessible_foregrounds_and_border_contrast() -> None:

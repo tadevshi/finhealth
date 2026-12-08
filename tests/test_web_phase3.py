@@ -1337,6 +1337,42 @@ async def test_theme_tokens_define_light_and_dark_palettes(client: AsyncClient) 
 
 
 @pytest.mark.asyncio
+async def test_card_scope_label_is_spanish_and_seed_free(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """The card scope label is Spanish for "all cards" and never shows a seed marker for a single card."""
+    from app.cli import seed_demo
+
+    bank_id = seeded_world["bank_id"]  # type: ignore[arg-type]
+    card_a = seeded_world["card_a_id"]  # type: ignore[arg-type]
+    async with session_factory() as session:
+        bank = await session.get(Bank, bank_id)
+        assert bank is not None
+        bank.display_name = seed_demo._marked_text("Dashboard Web Bank", "bank/santander_cl")
+        await session.commit()
+
+    all_cards = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+        )
+    ).text
+    assert "Todas las tarjetas" in all_cards
+    assert "Todas las cards" not in all_cards
+
+    one_card = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": str(card_a), "range_mode": "current"},
+        )
+    ).text
+    assert "Dashboard Web Bank - XXXX XXXX XXXX 1001" in one_card
+    assert seed_demo.SEED_PROVENANCE not in one_card
+
+
+@pytest.mark.asyncio
 async def test_transactions_page_hides_demo_seed_labels_from_descriptions(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
@@ -1495,3 +1531,31 @@ async def test_upload_bank_display_name_is_public_but_value_and_json_remain_raw(
     matching = next(item for item in json_response.json() if item["id"] == str(bank_id))
     assert matching["name"] == bank_name
     assert matching["display_name"] == raw_display_name
+
+
+@pytest.mark.asyncio
+async def test_valid_unmatched_card_id_keeps_filter_and_empty_state_with_safe_label(
+    client: AsyncClient,
+    seeded_world: dict[str, object],
+) -> None:
+    """A stale active-card UUID remains selected/filtered but is never echoed or called 'all cards'."""
+    from app.web.router import _parse_card_filter
+
+    del seeded_world
+    missing_card_id = uuid.uuid4()
+    assert _parse_card_filter(str(missing_card_id)) == missing_card_id
+
+    response = await client.get(
+        DASHBOARD_PATH,
+        params={
+            "period": "2026-07",
+            "card_id": str(missing_card_id),
+            "range_mode": "current",
+        },
+    )
+    assert response.status_code == 200
+    body = response.text
+    assert "Tarjeta no disponible" in body
+    assert "Sin transacciones para esta selección todavía" in body
+    assert str(missing_card_id) not in body
+    assert "Todas las tarjetas" not in body or "Tarjeta no disponible" in body

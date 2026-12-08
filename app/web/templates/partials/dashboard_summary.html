@@ -69,7 +69,7 @@
         {% if clp_comp is not none %}
         <p class="text-xs {% if clp_comp >= 0 %}text-success{% else %}text-danger-soft{% endif %}"
            data-testid="dashboard-summary-comparison">
-          {% if clp_comp >= 0 %}+{% endif %}{{ "{:.1f}".format(clp_comp) }}% vs mes anterior
+          {% if clp_comp >= 0 %}+{% endif %}{{ "{:.1f}".format(clp_comp) }}% · variación mes vs mes (mes actual vs mes anterior)
         </p>
         {% endif %}
       </div>
@@ -87,7 +87,7 @@
           {% if usd_total %}$ {{ "{:,.2f}".format(usd_total) }}{% else %}&mdash;{% endif %}
         </p>
         <p class="text-[11px] text-text-subtle">
-          {{ usd_count }} compras
+          {{ usd_count }} {% if usd_count == 1 %}compra{% else %}compras{% endif %}
         </p>
       </div>
       {% endif %}
@@ -154,7 +154,7 @@
         <p class="font-mono text-[18px] font-semibold text-text-secondary">
           {{ usd_count }}
         </p>
-        <p class="text-[11px] text-text-subtle">en dolares</p>
+        <p class="text-[11px] text-text-subtle">en dólares</p>
       </div>
       {% endif %}
     </div>
@@ -196,7 +196,7 @@
    {% if txn_count == 0 %}
    <div class="col-span-full rounded-2xl border border-dashed border-border-strong bg-surface-container p-4 text-sm text-text-secondary"
         data-testid="dashboard-summary-empty">
-     No transactions in this period yet. Totals, averages, and comparisons will appear here once imported movements match the current filters.
+     Sin transacciones en este período todavía. Los totales, promedios y comparaciones aparecerán cuando los movimientos importados coincidan con los filtros actuales.
    </div>
    {% endif %}
 
