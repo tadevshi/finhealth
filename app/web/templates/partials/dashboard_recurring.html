@@ -38,10 +38,10 @@
         Suscripciones
       </h2>
       <p class="text-[12px] text-text-subtle mt-0.5">
-        {{ recurring|length }} cargos con categor&iacute;a Subscriptions en {{ period_label }}
+        {{ recurring|length }} {% if recurring|length == 1 %}cargo{% else %}cargos{% endif %} con categoría Subscriptions en {{ window_label|default(period_label) }}
       </p>
     </div>
-    <span class="px-3 py-1 rounded-full bg-surface-container-high
+    <span class="shrink-0 whitespace-nowrap px-3 py-1 rounded-full bg-surface-container-high
                  text-xs font-semibold text-success">
       {# ``recur_suffix`` is "/ mes" only for single-month windows; the
          context passes "" for ytd / rolling_N / all_time so the badge
@@ -54,13 +54,13 @@
   {% if recurring|length == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
        data-testid="dashboard-recurring-empty">
-      No subscription-category transactions for this selection yet. Charges tagged with the Subscriptions category appear here once imported movements match the current filters.
+      Sin transacciones de la categoría Subscriptions en esta selección todavía. Los cargos con esa categoría aparecen aquí cuando los movimientos importados coinciden con los filtros actuales.
     </div>
   {% else %}
     <ul class="flex flex-col divide-y divide-border"
         data-testid="dashboard-recurring-list">
       {% for txn in recurring %}
-        {% set merch_name = txn.merchant_name or txn.description %}
+        {% set merch_name = (txn.merchant_name or txn.description)|public_name %}
         {% set initial = merch_name[0]|upper if merch_name else '?' %}
         {% set colors = ['bg-danger', 'bg-success', 'bg-accent', 'bg-info', 'bg-warning'] %}
         {% set swatch = colors[loop.index0 % colors|length] %}

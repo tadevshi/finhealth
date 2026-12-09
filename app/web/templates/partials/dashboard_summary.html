@@ -38,10 +38,12 @@
 {% set recur_count = recur_count|default(0) %}
 {% set recur_monthly = recur_monthly|default(0) %}
 {% set recur_totals = recur_total_per_currency if recur_total_per_currency is defined else {} %}
+{% set is_current_range = (selected_range_mode|default('current')) == 'current' %}
+{% set window_text = window_label|default(period_label) %}
 {% set recur_usd = recur_totals.get('USD') %}
 
 <div data-testid="dashboard-summary"
-     class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+     class="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1400px]:grid-cols-4">
 
   {# --- Card 1: Total del mes (CLP + USD) ------------------------- #}
   <div class="rounded-2xl border border-border bg-surface
@@ -49,9 +51,9 @@
        data-testid="dashboard-summary-currency"
        data-currency="CLP">
     <div class="flex items-center justify-between">
-      <h3 class="text-[13px] text-text-subtle font-medium">
-        Total del mes &mdash; <span data-testid="summary-period">{{ period_label }}</span>
-      </h3>
+      <h2 class="text-[13px] text-text-subtle font-medium">
+        {% if is_current_range %}Total del mes{% else %}Total del rango{% endif %} &mdash; <span data-testid="summary-period">{{ window_text }}</span>
+      </h2>
       <span class="w-5 h-5 rounded bg-surface-container-high"></span>
     </div>
     <div class="flex flex-col gap-3.5">
@@ -67,7 +69,7 @@
         {% if clp_comp is not none %}
         <p class="text-xs {% if clp_comp >= 0 %}text-success{% else %}text-danger-soft{% endif %}"
            data-testid="dashboard-summary-comparison">
-          {% if clp_comp >= 0 %}+{% endif %}{{ "{:.1f}".format(clp_comp) }}% vs mes anterior
+          {% if clp_comp >= 0 %}+{% endif %}{{ "{:.1f}".format(clp_comp) }}% · variación mes vs mes (mes actual vs mes anterior)
         </p>
         {% endif %}
       </div>
@@ -85,7 +87,7 @@
           {% if usd_total %}$ {{ "{:,.2f}".format(usd_total) }}{% else %}&mdash;{% endif %}
         </p>
         <p class="text-[11px] text-text-subtle">
-          {{ usd_count }} compras
+          {{ usd_count }} {% if usd_count == 1 %}compra{% else %}compras{% endif %}
         </p>
       </div>
       {% endif %}
@@ -95,9 +97,9 @@
   {# --- Card 2: Promedio diario ---------------------------------- #}
   <div class="rounded-2xl border border-border bg-surface
               p-6 flex flex-col gap-4">
-    <h3 class="text-[13px] text-text-subtle font-medium">
-      Promedio diario
-    </h3>
+    <h2 class="text-[13px] text-text-subtle font-medium">
+      {% if is_current_range %}Promedio diario{% else %}Promedio diario del rango{% endif %}
+    </h2>
     <div class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2">
@@ -107,7 +109,12 @@
         <p class="font-mono text-[26px] font-bold text-text-primary tracking-[-0.5px]">
           {% if clp_daily is not none %}$ {{ "{:,.0f}".format(clp_daily) }}{% else %}&mdash;{% endif %}
         </p>
-        <p class="text-xs text-text-subtle">/dia</p>
+        <p class="text-xs text-text-subtle" data-testid="dashboard-summary-daily-avg-basis">
+          / día
+          {% if window_day_count is defined %}
+          &middot; total del rango ÷ {{ window_day_count }} días calendario ({{ window_text }})
+          {% endif %}
+        </p>
       </div>
       {% if has_usd %}
       <div class="h-px bg-surface-container-high"></div>
@@ -127,9 +134,9 @@
   {# --- Card 3: Transacciones ------------------------------------ #}
   <div class="rounded-2xl border border-border bg-surface
               p-6 flex flex-col gap-4">
-    <h3 class="text-[13px] text-text-subtle font-medium">
+    <h2 class="text-[13px] text-text-subtle font-medium">
       Transacciones
-    </h3>
+    </h2>
     <div class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1">
         <p class="font-mono text-[26px] font-bold text-text-primary tracking-[-0.5px]">
@@ -147,7 +154,7 @@
         <p class="font-mono text-[18px] font-semibold text-text-secondary">
           {{ usd_count }}
         </p>
-        <p class="text-[11px] text-text-subtle">en dolares</p>
+        <p class="text-[11px] text-text-subtle">en dólares</p>
       </div>
       {% endif %}
     </div>
@@ -158,9 +165,9 @@
      from the closed-set Subscriptions category in the window.     #}
   <div class="rounded-2xl border border-border bg-surface
               p-6 flex flex-col gap-4">
-    <h3 class="text-[13px] text-text-subtle font-medium">
+    <h2 class="text-[13px] text-text-subtle font-medium">
       Suscripciones
-    </h3>
+    </h2>
     <div class="flex flex-col gap-3.5">
       <div class="flex flex-col gap-1">
         <p class="font-mono text-[26px] font-bold text-text-primary tracking-[-0.5px]">
@@ -189,7 +196,7 @@
    {% if txn_count == 0 %}
    <div class="col-span-full rounded-2xl border border-dashed border-border-strong bg-surface-container p-4 text-sm text-text-secondary"
         data-testid="dashboard-summary-empty">
-     No transactions in this period yet. Totals, averages, and comparisons will appear here once imported movements match the current filters.
+     Sin transacciones en este período todavía. Los totales, promedios y comparaciones aparecerán cuando los movimientos importados coincidan con los filtros actuales.
    </div>
    {% endif %}
 

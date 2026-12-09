@@ -37,10 +37,13 @@ from app.services.dashboard_selection import (
     DashboardSelection,
     RangeMode,
     YearMonth,
+    format_window_label,
+    inclusive_day_count,
     parse_selection,
     range_mode_options,
     resolve_window,
 )
+from app.web.display import install_public_filters, strip_seed_provenance
 
 # Templates directory resolved relative to this file so the router
 # works regardless of the working directory the app is launched from
@@ -48,6 +51,8 @@ from app.services.dashboard_selection import (
 # ``app.main`` for the static files mount.
 TEMPLATES_DIR: Path = Path(__file__).parent / "templates"
 templates: Jinja2Templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# Names and descriptions are rendered without internal demo-seed markers.
+install_public_filters(templates.env.filters)
 
 web_router: APIRouter = APIRouter(tags=["web"])
 
@@ -645,22 +650,23 @@ def _parse_dashboard_period(period: str) -> date_typ:
 def _card_label(card_id: str, cards: list[CreditCard]) -> str:
     """Return the human-readable label for the active card filter.
 
-    ``"all"`` returns "Todas las cards"; a UUID string returns
-    ``"<bank> - <masked>"`` for the matching card. When the
-    card id is a UUID but does not match any active card (the
-    card was deactivated after the URL was built), the raw id
-    is returned as a fallback so the page is still meaningful.
+    ``"all"`` returns "Todas las tarjetas"; a UUID string returns
+    ``"<bank> - <masked>"`` for the matching card. Unknown or
+    inactive card ids, and malformed ids, get a safe neutral label;
+    raw query values are never echoed. Card filtering itself is
+    unchanged.
     """
     if card_id == "all":
-        return "Todas las cards"
+        return "Todas las tarjetas"
     try:
         card_uuid = uuid.UUID(card_id)
     except ValueError:
-        return card_id
+        return "Tarjeta no disponible"
     for card in cards:
         if card.id == card_uuid:
-            return f"{card.bank.display_name} - {card.card_number_masked}"
-    return card_id
+            bank_name = strip_seed_provenance(card.bank.display_name)
+            return f"{bank_name} - {card.card_number_masked}"
+    return "Tarjeta no disponible"
 
 
 def _parse_card_filter(card_id: str) -> uuid.UUID | Literal["all"]:
@@ -764,6 +770,8 @@ async def _dashboard_context(
         "monthly": monthly,
         "recurring": subscription_rows,
         "period_label": labels.period_label,
+        "window_label": format_window_label(window_start, window_end),
+        "window_day_count": max(1, inclusive_day_count(window_start, window_end)),
         "period_iso": selection.period.iso(),
         "card_label": labels.card_label,
         "range_label": labels.range_label,
