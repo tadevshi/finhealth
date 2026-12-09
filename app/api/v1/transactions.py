@@ -42,6 +42,7 @@ from app.services.transaction_creation import (
     TransactionCreationError,
     TransactionCreationService,
 )
+from app.web.display import install_public_filters
 from app.web.router import parse_optional_date, parse_optional_decimal
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,9 @@ _CLEAR_CATEGORY_ID: Final = _ClearCategoryIdSentinel()
 #: stays single-sourced.
 _TEMPLATES_DIR: Path = Path(__file__).parent.parent.parent / "web" / "templates"
 _templates: Jinja2Templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+# The shared transactions partial renders category names and descriptions;
+# the same display-only filters as the web router apply here.
+install_public_filters(_templates.env.filters)
 
 
 # ---------------------------------------------------------------------------

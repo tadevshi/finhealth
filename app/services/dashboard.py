@@ -99,6 +99,7 @@ from app.services.dashboard_selection import (
     DashboardSelection,
     RangeMode,
     YearMonth,
+    inclusive_day_count,
     resolve_window,
 )
 
@@ -340,8 +341,8 @@ class DashboardService:
             Explicit ``range_mode`` is authoritative and is never
             overridden by ``range_months``.
             The previous-month comparison remains anchored to
-            the selected month, while daily average still uses
-            the selected calendar month's day count.
+            the selected month, while the daily average divides
+            by the calendar days of the resolved window.
         card_id:
             UUID for one card, or ``"all"`` (default) for
             every card.
@@ -418,13 +419,14 @@ class DashboardService:
             card_id=card_id,
         )
 
-        # 4. Compose the per-currency derived fields. Daily average is
-        #    based on calendar days in the selected month, not the number
-        #    of days that happened to have transactions.
-        days_in_month = calendar.monthrange(period_start.year, period_start.month)[1]
+        # 4. Compose the per-currency derived fields. Daily average divides the
+        #    aggregated total by every calendar day of the resolved window
+        #    (aggregation_start through period_end, inclusive), so an all-time
+        #    or multi-month range averages over its whole span, not one month.
+        window_days = max(1, inclusive_day_count(aggregation_start, period_end))
         daily_avg: dict[str, Decimal] = {}
         for currency, total in current_totals.items():
-            daily_avg[currency] = (total / Decimal(days_in_month)).quantize(Decimal("0.01"))
+            daily_avg[currency] = (total / Decimal(window_days)).quantize(Decimal("0.01"))
 
         comparison: dict[str, float] = {}
         for currency, current_total in comparison_current_totals.items():
