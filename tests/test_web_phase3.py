@@ -1397,6 +1397,34 @@ async def test_dashboard_responsive_summary_and_mobile_nav_do_not_clip(
 
 
 @pytest.mark.asyncio
+async def test_transactions_uses_theme_tokens_so_default_theme_is_readable(
+    client: AsyncClient,
+) -> None:
+    """Transactions no longer pairs fixed light grays with a dark-only canvas."""
+    body = (await client.get("/transactions")).text
+    assert "text-gray-900" not in body
+    assert "bg-white" not in body
+    assert "text-text-primary" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_filters_have_touch_and_zoom_minimums_and_landmark(
+    client: AsyncClient,
+) -> None:
+    """Filters are a search landmark, use 16px+ text and 44px targets; the table scrolls by keyboard."""
+    body = (await client.get("/transactions")).text
+    assert "<search" in body
+    assert "min-h-11" in body
+    assert "text-base" in body
+    assert 'role="region"' in body
+    assert 'tabindex="0"' in body
+    assert 'data-keyboard-scroll="horizontal"' in body
+    assert "Focus the table region. Use Left/Right Arrow to scroll." in body
+    assert 'scope="col"' in body
+    assert 'lang="en"' in body
+
+
+@pytest.mark.asyncio
 async def test_card_scope_label_is_spanish_and_seed_free(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
@@ -1639,3 +1667,53 @@ async def test_valid_unmatched_card_id_keeps_filter_and_empty_state_with_safe_la
     assert "Sin transacciones para esta selección todavía" in body
     assert str(missing_card_id) not in body
     assert "Todas las tarjetas" not in body or "Tarjeta no disponible" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_category_editor_rows_have_sanitized_names_touch_and_focus(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Each category picker has a row-specific name, 44px target, and focus-visible styling."""
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    async with session_factory() as session:
+        session.add_all(
+            [
+                Transaction(
+                    id=uuid.uuid4(),
+                    statement_id=statement_id,
+                    merchant_id=merchant_id,
+                    date=date(2026, 7, 5),
+                    description="Jumbo",
+                    amount=Decimal("1000.00"),
+                    currency="CLP",
+                    low_confidence=False,
+                ),
+                Transaction(
+                    id=uuid.uuid4(),
+                    statement_id=statement_id,
+                    merchant_id=merchant_id,
+                    date=date(2026, 7, 6),
+                    description="Netflix",
+                    amount=Decimal("2000.00"),
+                    currency="CLP",
+                    low_confidence=False,
+                ),
+            ]
+        )
+        await session.commit()
+
+    body = (await client.get("/transactions")).text
+    select_tags = re.findall(r"<select[^>]*data-testid=\"category-select\"[^>]*>", body, re.DOTALL)
+    labels: list[str] = []
+    for select_tag in select_tags:
+        match = re.search(r'\baria-label="([^"]+)"', select_tag)
+        assert match is not None, select_tag
+        labels.append(match.group(1))
+        assert "min-h-11" in select_tag
+        assert "focus-visible" in select_tag
+    assert "Category for Jumbo" in labels
+    assert "Category for Netflix" in labels
+    assert len(labels) == len(set(labels))

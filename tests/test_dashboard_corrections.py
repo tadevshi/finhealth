@@ -122,6 +122,30 @@ def _contrast(left: tuple[int, int, int], right: tuple[int, int, int]) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+def test_primary_button_tokens_meet_aa_in_light_and_dark() -> None:
+    source = BASE_TEMPLATE.read_text(encoding="utf-8")
+    for selector in (":root", "html.dark"):
+        block = _css_block(source, selector)
+        foreground = _css_triplet(block, "on-primary")
+        assert _contrast(foreground, _css_triplet(block, "primary")) >= 4.5, selector
+        assert _contrast(foreground, _css_triplet(block, "primary-soft")) >= 4.5, selector
+
+    for template_path in (
+        ROOT / "app" / "web" / "templates" / "partials" / "dashboard_sections.html",
+        ROOT / "app" / "web" / "templates" / "transactions.html",
+    ):
+        template = template_path.read_text(encoding="utf-8")
+        assert "bg-primary" in template
+        assert "hover:bg-primary-soft" in template
+        assert "text-on-primary" in template
+        assert not re.search(r"\bbg-accent\b[^\n]*\bhover:bg-accent-soft\b", template)
+
+    tailwind = source
+    assert "'primary':" in tailwind or '"primary":' in tailwind or "primary:" in tailwind
+    assert "'primary-soft':" in tailwind or '"primary-soft":' in tailwind
+    assert "'on-primary':" in tailwind or '"on-primary":' in tailwind
+
+
 # C3 — persistent visible failure + retry; preserve controls/focus; clear on success.
 @pytest.mark.asyncio
 async def test_dashboard_htmx_failure_is_visible_with_retry_and_safe_focus_restore(
@@ -192,6 +216,57 @@ async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
     assert upload_toggle.group(1).strip() == "Dark mode"
     assert "aria-pressed" in upload_toggle.group(0)
     assert "Modo oscuro" not in upload_toggle.group(0)
+
+
+# C5 — empty numeric filters retain a visible light-theme boundary.
+@pytest.mark.asyncio
+async def test_empty_numeric_transaction_inputs_have_visible_borders(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/transactions")).text
+    for input_id in ("min_amount", "max_amount"):
+        tag = _tag_with_id(page, input_id)
+        classes = _classes(tag)
+        assert "border" in classes
+        assert "border-border-strong" in classes
+        assert "bg-surface" in classes
+        assert re.search(r'\bvalue=""', tag) or 'value=""' in tag or "value=" not in tag
+
+
+# C6 — narrow category editor uses one deliberate named keyboard scroller + hint.
+@pytest.mark.asyncio
+async def test_narrow_category_editor_has_keyboard_table_scroller_and_hint(
+    client: AsyncClient,
+) -> None:
+    page = (await client.get("/transactions")).text
+    scroller_match = re.search(
+        r'<div[^>]*class="[^"]*overflow-x-auto[^"]*"[^>]*role="region"[^>]*>',
+        page,
+    )
+    if scroller_match is None:
+        scroller_match = re.search(
+            r'<div[^>]*role="region"[^>]*class="[^"]*overflow-x-auto[^"]*"[^>]*>',
+            page,
+        )
+    assert scroller_match is not None
+    scroller = scroller_match.group(0)
+    classes = _classes(scroller)
+    assert {"overflow-x-auto", "min-w-0", "max-w-full", "w-full"} <= classes
+    assert re.search(r'\btabindex="0"', scroller)
+    assert re.search(r'\baria-label="[^"]*Transactions[^"]*"', scroller)
+    hint_id_match = re.search(r'\baria-describedby="([^"]+)"', scroller)
+    assert hint_id_match is not None
+    hint_id = hint_id_match.group(1)
+    hint = _tag_with_id(page, hint_id)
+    assert hint
+    hint_text = page[page.index(hint) : page.index(hint) + 500]
+    assert re.search(r"scroll", hint_text, re.IGNORECASE)
+    assert re.search(r"horizontal|horizontally|sideways|left/right arrow", hint_text, re.IGNORECASE)
+    table_match = re.search(
+        r'<table[^>]*data-testid="transactions-table"[^>]*>', page
+    )
+    assert table_match is not None
+    assert any(cls.startswith("min-w-") or cls == "min-w-full" for cls in _classes(table_match.group(0)))
 
 
 # C7 — +N% beneath a multi-month total is explicitly month-vs-month, not range change.
