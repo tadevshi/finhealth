@@ -17,7 +17,7 @@
 
   <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
     <h2 class="font-display text-lg font-semibold text-text-primary tracking-[-0.25px]">
-      Evolucion mensual
+      Evolución mensual
     </h2>
     <span class="font-mono text-xs text-text-secondary">
       {{ range_label }} &middot; {{ card_label }}
@@ -27,13 +27,13 @@
   {% if monthly|length == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
          data-testid="dashboard-monthly-empty">
-      No monthly history is available for this selection yet.
+      Sin historial mensual para esta selección todavía.
     </div>
   {% else %}
     {% if ns.txns == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
          data-testid="dashboard-monthly-empty">
-      The selected window has no transactions. The chart keeps the month slots visible so changes are easy to compare later.
+      El rango seleccionado no tiene transacciones. El gráfico mantiene visibles los meses para facilitar comparaciones posteriores.
     </div>
     {% endif %}
     <ul class="flex min-w-0 flex-col gap-3" data-testid="dashboard-monthly-list">
