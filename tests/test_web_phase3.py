@@ -362,7 +362,8 @@ async def test_dashboard_responsive_layout_contract(client: AsyncClient) -> None
     assert "lg:pl-60" in body
     assert "max-w-[1136px]" in body
     assert "px-4 sm:px-6 lg:px-8" in body
-    assert "overflow-x-hidden" in body
+    # Clipping is not a responsive strategy: overflow must be fixed in the element that is too wide.
+    assert "overflow-x-hidden" not in body
     assert "min-w-0" in body
     assert "grid-cols-4" in body
     assert "lg:grid-cols-[minmax(0,680px)_minmax(0,440px)]" in body
@@ -1314,6 +1315,26 @@ async def test_seed_provenance_markers_never_reach_rendered_names(
     assert "Dashboard Web Bank" in page
 
 
+# ---------------------------------------------------------------------------
+# Language, theme and accessibility contracts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_dashboard_is_declared_spanish_chile_and_upload_stays_english(
+    client: AsyncClient,
+) -> None:
+    """Dashboard copy is Spanish (Chile); unrelated pages keep their language."""
+    dashboard = (await client.get(DASHBOARD_PATH)).text
+    assert '<html lang="es-CL"' in dashboard
+    assert "Actualizar panel" in dashboard
+    assert "Refresh dashboard" not in dashboard
+    assert "Live overview" not in dashboard
+
+    upload = (await client.get("/upload")).text
+    assert '<html lang="en"' in upload
+
+
 @pytest.mark.asyncio
 async def test_theme_toggle_is_available_on_mobile_and_desktop_with_pressed_state(
     client: AsyncClient,
@@ -1334,6 +1355,73 @@ async def test_theme_tokens_define_light_and_dark_palettes(client: AsyncClient) 
     assert ":root {" in body
     assert "html.dark {" in body
     assert "rgb(var(--fh-canvas) / <alpha-value>)" in body
+
+
+@pytest.mark.asyncio
+async def test_dashboard_headings_are_sequential_and_status_is_announced(
+    client: AsyncClient,
+) -> None:
+    """Summary cards are h2 under the page h1, and HTMX updates reach a polite status region."""
+    page = (await client.get(DASHBOARD_PATH)).text
+    assert "<h3" not in page
+    assert page.count("<h1") == 1
+    assert 'id="dashboard-status"' in page
+    assert 'role="status"' in page
+    assert 'aria-live="polite"' in page
+
+    sections = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+        )
+    ).text
+    assert "data-status-message=" in sections
+
+
+@pytest.mark.asyncio
+async def test_dashboard_responsive_summary_and_mobile_nav_do_not_clip(
+    client: AsyncClient,
+) -> None:
+    """KPI cards need room for CLP amounts at 1280px; mobile nav labels must fit 390px."""
+    page = (await client.get(DASHBOARD_PATH)).text
+    sections = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+        )
+    ).text
+    assert "xl:grid-cols-4" not in sections
+    assert "min-[1400px]:grid-cols-4" in sections
+    assert "grid grid-cols-2 gap-2 px-4 pb-3" in page
+    assert "sm:grid-cols-4" in page
+
+
+@pytest.mark.asyncio
+async def test_transactions_uses_theme_tokens_so_default_theme_is_readable(
+    client: AsyncClient,
+) -> None:
+    """Transactions no longer pairs fixed light grays with a dark-only canvas."""
+    body = (await client.get("/transactions")).text
+    assert "text-gray-900" not in body
+    assert "bg-white" not in body
+    assert "text-text-primary" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_filters_have_touch_and_zoom_minimums_and_landmark(
+    client: AsyncClient,
+) -> None:
+    """Filters are a search landmark, use 16px+ text and 44px targets; the table scrolls by keyboard."""
+    body = (await client.get("/transactions")).text
+    assert "<search" in body
+    assert "min-h-11" in body
+    assert "text-base" in body
+    assert 'role="region"' in body
+    assert 'tabindex="0"' in body
+    assert 'data-keyboard-scroll="horizontal"' in body
+    assert "Focus the table region. Use Left/Right Arrow to scroll." in body
+    assert 'scope="col"' in body
+    assert 'lang="en"' in body
 
 
 @pytest.mark.asyncio
@@ -1370,6 +1458,26 @@ async def test_card_scope_label_is_spanish_and_seed_free(
     ).text
     assert "Dashboard Web Bank - XXXX XXXX XXXX 1001" in one_card
     assert seed_demo.SEED_PROVENANCE not in one_card
+
+
+@pytest.mark.asyncio
+async def test_dashboard_small_controls_stay_on_one_line_and_show_pressed_state(
+    client: AsyncClient,
+) -> None:
+    """Subscription total pill stays on one line, category names wrap instead of truncating,
+    and both theme toggles show a visible pressed ring in addition to aria-pressed."""
+    page = (await client.get(DASHBOARD_PATH)).text
+    sections = (
+        await client.get(
+            SECTIONS_PATH,
+            params={"period": "2026-07", "card_id": "all", "range_mode": "current"},
+        )
+    ).text
+    pill_marker = sections.index("rounded-full bg-surface-container-high")
+    pill_tag = sections[sections.rindex("<span", 0, pill_marker) : sections.index(">", pill_marker)]
+    assert "whitespace-nowrap" in pill_tag
+    assert "truncate text-sm" not in sections
+    assert page.count("isDark ? 'ring-1 ring-accent/60' : ''") == 2
 
 
 @pytest.mark.asyncio
@@ -1559,3 +1667,53 @@ async def test_valid_unmatched_card_id_keeps_filter_and_empty_state_with_safe_la
     assert "Sin transacciones para esta selección todavía" in body
     assert str(missing_card_id) not in body
     assert "Todas las tarjetas" not in body or "Tarjeta no disponible" in body
+
+
+@pytest.mark.asyncio
+async def test_transactions_category_editor_rows_have_sanitized_names_touch_and_focus(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_world: dict[str, object],
+) -> None:
+    """Each category picker has a row-specific name, 44px target, and focus-visible styling."""
+    statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+    merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+    async with session_factory() as session:
+        session.add_all(
+            [
+                Transaction(
+                    id=uuid.uuid4(),
+                    statement_id=statement_id,
+                    merchant_id=merchant_id,
+                    date=date(2026, 7, 5),
+                    description="Jumbo",
+                    amount=Decimal("1000.00"),
+                    currency="CLP",
+                    low_confidence=False,
+                ),
+                Transaction(
+                    id=uuid.uuid4(),
+                    statement_id=statement_id,
+                    merchant_id=merchant_id,
+                    date=date(2026, 7, 6),
+                    description="Netflix",
+                    amount=Decimal("2000.00"),
+                    currency="CLP",
+                    low_confidence=False,
+                ),
+            ]
+        )
+        await session.commit()
+
+    body = (await client.get("/transactions")).text
+    select_tags = re.findall(r"<select[^>]*data-testid=\"category-select\"[^>]*>", body, re.DOTALL)
+    labels: list[str] = []
+    for select_tag in select_tags:
+        match = re.search(r'\baria-label="([^"]+)"', select_tag)
+        assert match is not None, select_tag
+        labels.append(match.group(1))
+        assert "min-h-11" in select_tag
+        assert "focus-visible" in select_tag
+    assert "Category for Jumbo" in labels
+    assert "Category for Netflix" in labels
+    assert len(labels) == len(set(labels))

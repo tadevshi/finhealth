@@ -338,8 +338,9 @@
     {# ``flex-1`` so the main column fills the rest of the width
        beside the sidebar. ``ml-64`` is added by child templates that
        render the sidebar (Tailwind margin-left).                      #}
+    {% set sidebar_classes %}{% block sidebar_classes %}{% endblock %}{% endset %}
     <div class="flex-1 flex flex-col min-w-0"
-         :class="{% block sidebar_classes %}{% endblock %}">
+         {% if sidebar_classes|trim %}:class="{{ sidebar_classes|trim }}"{% endif %}>
         {% block topbar %}
         <header class="border-b border-border bg-canvas">
             <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4">
