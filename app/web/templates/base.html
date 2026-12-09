@@ -33,7 +33,7 @@
    ``<html>`` element below exist so Alpine can update the class on
    toggle without re-reading localStorage manually.
 --------------------------------------------------------------------------- #}
-<html lang="en" x-data="darkMode" :class="{ 'dark': isDark }">
+<html lang="{% block html_lang %}en{% endblock %}" x-data="darkMode" :class="{ 'dark': isDark }">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -47,20 +47,23 @@
        wrong theme. Kept dependency-free: no Alpine, no Tailwind.       #}
     <script>
         (function () {
+            var stored = null;
+            var prefersDark = false;
             try {
-                var stored = localStorage.getItem('theme');
-                var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-                var shouldBeDark = stored === 'dark' || (stored === null && prefersDark);
-                if (shouldBeDark) {
-                    document.documentElement.classList.add('dark');
-                } else {
-                    document.documentElement.classList.remove('dark');
-                }
+                var savedTheme = localStorage.getItem('theme');
+                stored = savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : null;
             } catch (err) {
-                /* localStorage may be unavailable (private mode, etc.) —
-                   fall back to the system preference and let Alpine
-                   re-sync the class on init. */
+                /* Storage may be unavailable; keep following the OS preference. */
+                stored = null;
             }
+            try {
+                prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            } catch (err) {
+                /* A missing/failed matchMedia query leaves the light default. */
+            }
+            var shouldBeDark = stored === 'dark' || (stored === null && prefersDark);
+            document.documentElement.classList.toggle('dark', shouldBeDark);
+            document.documentElement.classList.toggle('light', stored === 'light');
         })();
     </script>
 
@@ -79,34 +82,37 @@
             theme: {
                 extend: {
                     colors: {
-                        /* Surface scale (deep slate, Sober Precision). */
-                        canvas:        '#0b1326',  /* page background */
-                        surface:       '#131b2e',  /* sidebar / top bar */
-                        'surface-low': '#0b1326',
-                        'surface-container':       '#171f33',  /* card */
-                        'surface-container-high':  '#222a3d',  /* nested */
-                        'surface-container-higher':'#2d3449',  /* dividers + hovers */
-                        border:        '#2d3449',
-                        'border-strong':'#424754',
+                        /* Every token reads an RGB channel triplet from the
+                           palette defined in the <style> block below, so the
+                           same utility classes render the light or dark set. */
+                        canvas:        'rgb(var(--fh-canvas) / <alpha-value>)',
+                        surface:       'rgb(var(--fh-surface) / <alpha-value>)',
+                        'surface-low': 'rgb(var(--fh-canvas) / <alpha-value>)',
+                        'surface-container':        'rgb(var(--fh-surface-container) / <alpha-value>)',
+                        'surface-container-high':   'rgb(var(--fh-surface-container-high) / <alpha-value>)',
+                        'surface-container-higher': 'rgb(var(--fh-surface-container-higher) / <alpha-value>)',
+                        border:        'rgb(var(--fh-border) / <alpha-value>)',
+                        'border-strong': 'rgb(var(--fh-border-strong) / <alpha-value>)',
 
-                        /* Text. */
-                        'text-primary':   '#dae2fd',
-                        'text-secondary': '#c2c6d6',
-                        'text-subtle':    '#8c909f',
+                        'text-primary':   'rgb(var(--fh-text-primary) / <alpha-value>)',
+                        'text-secondary': 'rgb(var(--fh-text-secondary) / <alpha-value>)',
+                        'text-subtle':    'rgb(var(--fh-text-subtle) / <alpha-value>)',
 
-                        /* Accent (indigo/blue). */
-                        'accent':       '#3b82f6',
-                        'accent-soft':  '#4d8eff',
-                        'accent-light': '#adc6ff',
+                        accent:        'rgb(var(--fh-accent) / <alpha-value>)',
+                        'accent-soft': 'rgb(var(--fh-accent-soft) / <alpha-value>)',
+                        'accent-light':'rgb(var(--fh-accent-light) / <alpha-value>)',
 
-                        /* Semantic. */
-                        'success':     '#4edea3',
-                        'success-bg':  '#0a3a2a',
-                        'danger':      '#ff5451',
-                        'danger-soft': '#ffb4ab',
-                        'danger-bg':   '#3a1a0a',
-                        'warning':     '#f59e0b',
-                        'info':        '#0ea5e9',
+                        primary:        'rgb(var(--fh-primary) / <alpha-value>)',
+                        'primary-soft': 'rgb(var(--fh-primary-soft) / <alpha-value>)',
+                        'on-primary':   'rgb(var(--fh-on-primary) / <alpha-value>)',
+
+                        success:       'rgb(var(--fh-success) / <alpha-value>)',
+                        'success-bg':  'rgb(var(--fh-success-bg) / <alpha-value>)',
+                        danger:        'rgb(var(--fh-danger) / <alpha-value>)',
+                        'danger-soft': 'rgb(var(--fh-danger-soft) / <alpha-value>)',
+                        'danger-bg':   'rgb(var(--fh-danger-bg) / <alpha-value>)',
+                        warning:       'rgb(var(--fh-warning) / <alpha-value>)',
+                        info:          'rgb(var(--fh-info) / <alpha-value>)',
                     },
                     fontFamily: {
                         /* Display: editorial (financial gravitas). */
@@ -121,6 +127,99 @@
             },
         };
     </script>
+
+    {# --- Theme palettes -------------------------------------------------- #}
+    {# ``:root`` is the light palette; ``html.dark`` (set by the pre-paint
+       script or the toggle) swaps every token to the dark palette. The
+       explicit ``color-scheme`` keeps form controls and scrollbars in the
+       same scheme as the tokens. Values are RGB channel triplets. #}
+    <style>
+        :root {
+            color-scheme: light;
+            --fh-canvas: 238 242 247;
+            --fh-surface: 255 255 255;
+            --fh-surface-container: 255 255 255;
+            --fh-surface-container-high: 230 235 243;
+            --fh-surface-container-higher: 214 222 234;
+            --fh-border: 211 218 230;
+            --fh-border-strong: 125 135 153;
+            --fh-text-primary: 15 23 42;
+            --fh-text-secondary: 51 65 85;
+            --fh-text-subtle: 91 101 119;
+            --fh-accent: 37 99 235;
+            --fh-accent-soft: 29 78 216;
+            --fh-accent-light: 30 64 175;
+            --fh-primary: 37 99 235;
+            --fh-primary-soft: 29 78 216;
+            --fh-on-primary: 255 255 255;
+            --fh-success: 4 120 87;
+            --fh-success-bg: 209 250 229;
+            --fh-danger: 220 38 38;
+            --fh-danger-soft: 185 28 28;
+            --fh-danger-bg: 254 226 226;
+            --fh-warning: 180 83 9;
+            --fh-info: 3 105 161;
+        }
+        html.dark {
+            color-scheme: dark;
+            --fh-canvas: 11 19 38;
+            --fh-surface: 19 27 46;
+            --fh-surface-container: 23 31 51;
+            --fh-surface-container-high: 34 42 61;
+            --fh-surface-container-higher: 45 52 73;
+            --fh-border: 45 52 73;
+            --fh-border-strong: 125 133 148;
+            --fh-text-primary: 218 226 253;
+            --fh-text-secondary: 194 198 214;
+            --fh-text-subtle: 140 144 159;
+            --fh-accent: 59 130 246;
+            --fh-accent-soft: 77 142 255;
+            --fh-accent-light: 173 198 255;
+            --fh-primary: 29 78 216;
+            --fh-primary-soft: 30 64 175;
+            --fh-on-primary: 255 255 255;
+            --fh-success: 78 222 163;
+            --fh-success-bg: 10 58 42;
+            --fh-danger: 255 84 81;
+            --fh-danger-soft: 255 180 171;
+            --fh-danger-bg: 58 26 10;
+            --fh-warning: 245 158 11;
+            --fh-info: 14 165 233;
+        }
+        html.light {
+            color-scheme: light;
+        }
+        /* No-JS / pre-paint system preference. Explicit `.light` and `.dark`
+           overrides (stored by the theme control) always win over the OS. */
+        @media (prefers-color-scheme: dark) {
+            html:not(.dark):not(.light) {
+                color-scheme: dark;
+                --fh-canvas: 11 19 38;
+                --fh-surface: 19 27 46;
+                --fh-surface-container: 23 31 51;
+                --fh-surface-container-high: 34 42 61;
+                --fh-surface-container-higher: 45 52 73;
+                --fh-border: 45 52 73;
+                --fh-border-strong: 125 133 148;
+                --fh-text-primary: 218 226 253;
+                --fh-text-secondary: 194 198 214;
+                --fh-text-subtle: 140 144 159;
+                --fh-accent: 59 130 246;
+                --fh-accent-soft: 77 142 255;
+                --fh-accent-light: 173 198 255;
+                --fh-primary: 29 78 216;
+                --fh-primary-soft: 30 64 175;
+                --fh-on-primary: 255 255 255;
+                --fh-success: 78 222 163;
+                --fh-success-bg: 10 58 42;
+                --fh-danger: 255 84 81;
+                --fh-danger-soft: 255 180 171;
+                --fh-danger-bg: 58 26 10;
+                --fh-warning: 245 158 11;
+                --fh-info: 14 165 233;
+            }
+        }
+    </style>
 
     {# --- x-cloak fallback for Alpine ---------------------------------- #}
     {# Alpine hides ``x-cloak``-marked nodes by the time it boots.
@@ -150,17 +249,65 @@
     <script>
         document.addEventListener('alpine:init', function () {
             window.Alpine.data('darkMode', function () {
+                var systemPrefersDark = { matches: false, addEventListener: function () {} };
+                try {
+                    systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+                } catch (err) {
+                    /* Keep a safe light fallback when matchMedia is unavailable. */
+                }
+
+                function readStoredTheme() {
+                    try {
+                        var saved = localStorage.getItem('theme');
+                        return saved === 'dark' || saved === 'light' ? saved : null;
+                    } catch (err) {
+                        return null;
+                    }
+                }
+
+                /* Session state mirrors persisted state when storage works and
+                   preserves an explicit in-memory choice when it does not.
+                   null = no session choice; 'system' = explicit return to OS. */
+                var sessionOverride = null;
+
                 return {
                     isDark: document.documentElement.classList.contains('dark'),
-                    toggle: function () {
-                        this.isDark = !this.isDark;
-                        try {
-                            localStorage.setItem('theme', this.isDark ? 'dark' : 'light');
-                        } catch (err) {
-                            /* localStorage unavailable — toggle still
-                               affects the current session. */
+                    init: function () {
+                        var self = this;
+                        function syncSystemPreference() {
+                            if (sessionOverride === 'dark' || sessionOverride === 'light') { return; }
+                            if (sessionOverride !== 'system' && readStoredTheme() !== null) { return; }
+                            self.isDark = systemPrefersDark.matches;
+                            document.documentElement.classList.toggle('dark', self.isDark);
+                            document.documentElement.classList.toggle('light', false);
                         }
-                        document.documentElement.classList.toggle('dark', this.isDark);
+                        if (systemPrefersDark.addEventListener) {
+                            systemPrefersDark.addEventListener('change', syncSystemPreference);
+                        } else if (systemPrefersDark.addListener) {
+                            systemPrefersDark.addListener(syncSystemPreference);
+                        }
+                    },
+                    toggle: function () {
+                        /* The target is the opposite of what is rendered now. An
+                           override equal to the system preference is not stored, so
+                           the page keeps following the OS when the user undoes a choice. */
+                        var target = !this.isDark;
+                        var storedOverride = target === systemPrefersDark.matches
+                            ? null
+                            : (target ? 'dark' : 'light');
+                        sessionOverride = storedOverride === null ? 'system' : storedOverride;
+                        try {
+                            if (storedOverride === null) {
+                                localStorage.removeItem('theme');
+                            } else {
+                                localStorage.setItem('theme', storedOverride);
+                            }
+                        } catch (err) {
+                            /* localStorage unavailable: the toggle still applies to this page. */
+                        }
+                        this.isDark = target;
+                        document.documentElement.classList.toggle('dark', target);
+                        document.documentElement.classList.toggle('light', storedOverride === 'light');
                     },
                 };
             });
@@ -191,8 +338,9 @@
     {# ``flex-1`` so the main column fills the rest of the width
        beside the sidebar. ``ml-64`` is added by child templates that
        render the sidebar (Tailwind margin-left).                      #}
+    {% set sidebar_classes %}{% block sidebar_classes %}{% endblock %}{% endset %}
     <div class="flex-1 flex flex-col min-w-0"
-         :class="{% block sidebar_classes %}{% endblock %}">
+         {% if sidebar_classes|trim %}:class="{{ sidebar_classes|trim }}"{% endif %}>
         {% block topbar %}
         <header class="border-b border-border bg-canvas">
             <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-4">
@@ -228,15 +376,15 @@
                 <button
                     type="button"
                     data-testid="dark-mode-toggle"
-                    aria-label="Toggle dark mode"
-                    class="order-2 shrink-0 px-3 py-1.5 rounded-md text-sm font-medium
+                    :aria-pressed="isDark ? 'true' : 'false'"
+                    :class="isDark ? 'ring-1 ring-accent/60' : ''"
+                    class="order-2 min-h-11 shrink-0 px-3 py-1.5 rounded-md text-sm font-medium
                            bg-surface-container-high hover:bg-surface-container-higher
                            text-text-primary
                            focus:outline-none focus:ring-2 focus:ring-offset-2
                            focus:ring-accent sm:order-3"
                     @click="toggle()"
-                    x-text="isDark ? '☀ Light' : '☾ Dark'"
-                ></button>
+                >{% block theme_toggle_label %}Dark mode{% endblock %}</button>
             </div>
         </header>
         {% endblock %}
@@ -246,8 +394,8 @@
 
         {# --- Footer (optional but cheap) -------------------------------- #}
         {% block dashboard_footer %}
-        <footer class="w-full shrink-0 border-t border-gray-200 dark:border-gray-700">
-            <div class="max-w-5xl mx-auto px-4 py-4 text-sm text-gray-500 dark:text-gray-400">
+        <footer class="w-full shrink-0 border-t border-border">
+            <div class="max-w-5xl mx-auto px-4 py-4 text-sm text-text-subtle">
                 {{ app_name }} &mdash; Phase 0 foundation.
             </div>
         </footer>

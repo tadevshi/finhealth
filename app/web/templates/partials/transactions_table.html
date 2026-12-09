@@ -19,37 +19,38 @@
 {% if error %}
     <tr>
         <td colspan="5"
-            class="px-4 py-6 text-center text-sm text-red-700 dark:text-red-300">
+            class="px-4 py-6 text-center text-sm text-danger-soft">
             {{ error }}
         </td>
     </tr>
 {% elif transactions|length == 0 %}
     <tr>
         <td colspan="5"
-            class="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            class="px-4 py-6 text-center text-sm text-text-subtle">
             No transactions match the current filters.
         </td>
     </tr>
 {% else %}
     {% for txn in transactions %}
-    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800"
+    {% set row_description = ((txn.description|public_description(txn.raw_json))|public_name)|trim %}
+    <tr class="hover:bg-surface-container-high"
         data-testid="transaction-row">
-        <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">
+        <td class="px-4 py-2 text-sm text-text-secondary whitespace-nowrap">
             {{ txn.date.isoformat() }}
         </td>
-        <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200"
+        <td class="px-4 py-2 text-sm text-text-secondary"
             data-testid="transaction-description">
-            {{ txn.description }}
+            {{ txn.description|public_description(txn.raw_json) }}
         </td>
         <td class="px-4 py-2 text-sm text-right whitespace-nowrap
-                   {% if txn.amount < 0 %}text-red-700 dark:text-red-400{% else %}text-gray-700 dark:text-gray-200{% endif %}"
+                   {% if txn.amount < 0 %}text-danger-soft{% else %}text-text-secondary{% endif %}"
             data-testid="transaction-amount">
             {{ "{:,.2f}".format(txn.amount|abs) }}
         </td>
-        <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200">
+        <td class="px-4 py-2 text-sm text-text-secondary">
             {{ txn.currency }}
         </td>
-        <td class="px-4 py-2 text-sm text-gray-700 dark:text-gray-200">
+        <td class="px-4 py-2 text-sm text-text-secondary">
             {# Server-rendered <select> — 12 categories (sorted by
                sort_order) + a blank "—" option. The current
                category_id gets the `selected` attribute so the
@@ -69,10 +70,11 @@
             <select name="category_id"
                     data-testid="category-select"
                     data-transaction-id="{{ txn.id }}"
-                    class="w-40 px-2 py-1 text-sm border border-gray-300
-                           dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100
-                           rounded focus:outline-none focus:ring-1 focus:ring-indigo-500
-                           focus:border-indigo-500"
+                    aria-label="Category for {{ row_description if row_description else 'transaction' }}"
+                    class="w-40 min-h-11 px-2 py-1 text-base sm:text-sm border border-border-strong
+                           bg-surface text-text-primary
+                           rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent
+                           focus:border-accent"
                     hx-patch="/api/v1/transactions/{{ txn.id }}"
                     hx-trigger="change"
                     hx-target="closest tr"
@@ -93,7 +95,7 @@
                 <option value=""
                         {% if txn.category_id is none or txn.category_id not in categories|map(attribute='id')|list %}selected{% endif %}>
                     {%- if txn.category_id is none and txn.category and txn.low_confidence -%}
-                        {{ txn.category }}
+                        {{ txn.category|public_name }}
                     {%- else -%}
                         —
                     {%- endif -%}
@@ -101,7 +103,7 @@
                 {% for cat in categories %}
                 <option value="{{ cat.id }}"
                         {% if txn.category_id is not none and txn.category_id == cat.id %}selected{% endif %}>
-                    {{ cat.display_name }}
+                    {{ cat.display_name|public_name }}
                 </option>
                 {% endfor %}
             </select>

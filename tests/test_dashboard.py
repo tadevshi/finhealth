@@ -592,7 +592,8 @@ class TestSummary:
 
         assert response.transaction_count == 4
         assert response.total_per_currency == {"CLP": Decimal("650.00")}
-        assert response.daily_avg_per_currency == {"CLP": Decimal("20.97")}
+        # All-time spans Mar 2025 (earliest month start) through Jul 2026: 518 calendar days.
+        assert response.daily_avg_per_currency == {"CLP": Decimal("1.25")}
         assert response.comparison_to_prev_period_pct_per_currency == {"CLP": 500.0}
 
     @pytest.mark.asyncio
@@ -630,7 +631,8 @@ class TestSummary:
 
         assert response.transaction_count == 4
         assert response.total_per_currency == {"CLP": Decimal("650.00")}
-        assert response.daily_avg_per_currency == {"CLP": Decimal("20.97")}
+        # All-time spans Mar 2025 (earliest month start) through Jul 2026: 518 calendar days.
+        assert response.daily_avg_per_currency == {"CLP": Decimal("1.25")}
         assert response.comparison_to_prev_period_pct_per_currency == {"CLP": 500.0}
 
     @pytest.mark.asyncio
@@ -673,7 +675,8 @@ class TestSummary:
 
         assert response.transaction_count == 2
         assert response.total_per_currency == {"CLP": Decimal("350.00")}
-        assert response.daily_avg_per_currency == {"CLP": Decimal("11.29")}
+        # Rolling 3 months spans May 1 through Jul 31 2026: 92 calendar days.
+        assert response.daily_avg_per_currency == {"CLP": Decimal("3.80")}
         assert response.comparison_to_prev_period_pct_per_currency == {"CLP": 500.0}
 
     @pytest.mark.asyncio

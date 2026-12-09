@@ -335,7 +335,7 @@ async def test_shared_pages_render_correct_footer_structure(client: AsyncClient,
     main_start = body.index('<main class="flex-1">', content_column_start)
     main_end = body.index("</main>", main_start)
     footer_start = body.index(
-        '<footer class="w-full shrink-0 border-t border-gray-200 dark:border-gray-700">'
+        '<footer class="w-full shrink-0 border-t border-border">'
     )
     footer_end = body.index("</footer>", footer_start)
     content_column_end = body.rfind("</div>", 0, body.index("</body>"))

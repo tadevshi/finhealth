@@ -35,24 +35,24 @@
   <div class="flex items-center justify-between">
     <h2 class="font-display text-lg font-semibold text-text-primary
                tracking-[-0.25px]">
-      Distribucion por categoria
+      Distribución por categoría
     </h2>
     <span class="font-mono text-[11px] font-semibold text-text-subtle
                  tracking-[1px]">
-      {{ period_label }}
+      {{ window_label|default(period_label) }}
     </span>
   </div>
 
   {% if categories|length == 0 %}
     <p class="text-sm text-text-subtle"
        data-testid="dashboard-categories-empty">
-      No hay categorias para mostrar.
+      No hay categorías para mostrar.
     </p>
   {% else %}
     {% if total_txns.v == 0 %}
     <div class="rounded-xl border border-dashed border-border-strong bg-surface-container p-3 text-sm text-text-secondary"
          data-testid="dashboard-categories-empty">
-      No category spend for this selection. All 12 categories are still shown so the closed-set dashboard remains stable.
+      Sin gasto en categorías para esta selección. Se muestran las 12 categorías para mantener el panel consistente.
     </div>
     {% endif %}
     <ul class="flex flex-col gap-2"
@@ -69,16 +69,16 @@
             <div class="flex min-w-0 items-center gap-3">
               <span class="h-2.5 w-2.5 flex-none rounded-full
                            {% if is_zero %}bg-border-strong{% else %}bg-accent-light{% endif %}"></span>
-              <span class="truncate text-sm {% if is_zero %}text-text-subtle{% else %}font-medium text-text-primary{% endif %}"
-                    title="{{ cat.display_name }}">
-                {{ cat.display_name }}
+              <span class="min-w-0 break-normal text-sm {% if is_zero %}text-text-subtle{% else %}font-medium text-text-primary{% endif %}"
+                    title="{{ cat.display_name|public_name }}">
+                {{ cat.display_name|public_name }}
               </span>
             </div>
             <div class="flex flex-none items-center gap-3">
               <span class="w-10 text-right font-mono text-xs text-text-subtle">
                 {{ "{:.0f}".format(pct_pct) }}%
               </span>
-              <span class="w-28 whitespace-nowrap text-right font-mono text-sm {% if is_zero %}text-text-subtle{% else %}font-bold text-text-primary{% endif %}"
+              <span class="min-w-[7rem] whitespace-nowrap text-right font-mono text-sm {% if is_zero %}text-text-subtle{% else %}font-bold text-text-primary{% endif %}"
                     data-testid="dashboard-categories-amount">
                 {% if cat.total_per_currency %}
                   {% for cur, amt in cat.total_per_currency.items() %}
@@ -90,8 +90,7 @@
               </span>
             </div>
           </div>
-          <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-container-higher"
-               aria-label="{{ cat.display_name }} share {{ width }}%">
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-container-higher">
             <div class="h-2 rounded-full {% if is_zero %}bg-border-strong{% else %}bg-accent{% endif %}"
                  style="width: {{ width }}%"
                  data-testid="dashboard-categories-bar"

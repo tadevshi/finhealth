@@ -323,7 +323,9 @@ class TestDashboardSummary:
         assert body["total_per_currency"] == {"CLP": "80000.00"}
         assert body["transaction_count"] == 5
         assert body["transaction_count_per_currency"] == {"CLP": 5}
-        assert body["daily_avg_per_currency"] == {"CLP": "2580.65"}
+        # The default rolling-six-month window starts February 1; its inclusive
+        # calendar span is 181 days. All 80,000 CLP are inside this window.
+        assert body["daily_avg_per_currency"] == {"CLP": "441.99"}
         assert body["period_start"] == "2026-07-01"
         assert body["period_end"] == "2026-07-31"
         assert body["card_id"] == "all"
@@ -482,8 +484,49 @@ class TestDashboardSummary:
         body = response.json()
         assert body["transaction_count"] == 4
         assert body["total_per_currency"] == {"CLP": "650.00"}
-        assert body["daily_avg_per_currency"] == {"CLP": "20.97"}
+        assert body["daily_avg_per_currency"] == {"CLP": "1.25"}
         assert body["comparison_to_prev_period_pct_per_currency"] == {"CLP": 500.0}
+
+    @pytest.mark.asyncio
+    async def test_summary_daily_average_is_full_window_per_currency(
+        self,
+        api_client: AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        seeded_world: dict[str, object],
+    ) -> None:
+        """Rolling-window averages divide each currency total by inclusive full-window days."""
+        statement_id = seeded_world["statement_a_id"]  # type: ignore[arg-type]
+        merchant_id = seeded_world["merchant_clp_id"]  # type: ignore[arg-type]
+        merchant_usd_id = seeded_world["merchant_usd_id"]  # type: ignore[arg-type]
+        async with session_factory() as session:
+            _add_transaction(
+                session,
+                statement_id=statement_id,
+                merchant_id=merchant_id,
+                amount="92000.00",
+                txn_date=date(2026, 5, 5),
+                currency="CLP",
+            )
+            _add_transaction(
+                session,
+                statement_id=statement_id,
+                merchant_id=merchant_usd_id,
+                amount="184.00",
+                txn_date=date(2026, 7, 5),
+                currency="USD",
+            )
+            await session.commit()
+
+        response = await api_client.get(
+            "/api/v1/dashboard/summary",
+            params={"period": "2026-07", "range": 3, "card_id": "all"},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        # May 1 through July 31 inclusive = 92 days. CLP 92,000 / 92 = 1,000;
+        # USD 184 / 92 = 2. Schema keys and per-currency totals remain unchanged.
+        assert body["total_per_currency"] == {"CLP": "92000.00", "USD": "184.00"}
+        assert body["daily_avg_per_currency"] == {"CLP": "1000.00", "USD": "2.00"}
 
     @pytest.mark.asyncio
     async def test_summary_range_zero_service_receives_all_time_inference(
