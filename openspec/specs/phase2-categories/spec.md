@@ -2,21 +2,22 @@
 
 ## Purpose
 
-Phase 1 lets the LLM emit a free-text `category` string per transaction and lets the user
-type any string in `PATCH /api/v1/transactions/{id}`. There is no taxonomy, no
-validation, and no consistency between rows from the same statement.
+Earlier free-form `category` strings let the user type any string in
+`PATCH /api/v1/transactions/{id}`. There was no taxonomy, no validation, and no
+consistency between rows from the same statement.
 
 `phase2-categories` introduces a closed set of 12 flat Y-NAB categories, seeded at
 migration time, and enforced at three boundaries:
 
-1. **LLM extraction** — the prompt lists the 12 names verbatim and the few-shot
-   examples use them. A `category` value that is not in the set becomes a miss,
-   not a pass-through.
-2. **Ingestion** — `_build_transactions` looks up the emitted name against the
-   seed (one query + in-memory dict cache). A hit sets `category_id` and
-   `category=cat.name` with `low_confidence=False`. A miss sets
-   `category_id=NULL` and preserves the LLM string (or `"Uncategorized"` when
-   the LLM did not emit anything) with `low_confidence=True`.
+1. **JSON input** — a supplied `category_id` resolves to one of the 12 seeded
+   names verbatim; an unknown UUID is rejected. A free-form legacy `category`
+   string is preserved with `low_confidence=True` instead of being silently
+   resolved.
+2. **Transaction creation** — creation looks up a canonical category against
+   the seed (one query + in-memory dict cache). A hit sets `category_id` and
+   `category=cat.name` with `low_confidence=False`. A legacy string keeps
+   `category_id=NULL` and `low_confidence=True`; no model categorization is
+   invoked.
 3. **API** — `PATCH /api/v1/transactions/{id}` accepts the new `category_id`
    field with a write-through to the denormalized `category` string. The legacy
    `category: str` field is kept working but emits a deprecation log so the
@@ -42,7 +43,7 @@ Sentry alerts for failures, audit trail for renames.
 The system MUST provide a closed set of 12 flat categories seeded at migration
 time, and every `Transaction` row MUST carry a nullable `category_id` FK and a
 non-null `low_confidence` Boolean. The category lookup MUST be case-insensitive
-on `strip().lower()` of the LLM's emitted `category` string. (Decision #1, #8)
+on `strip().lower()` of a supplied category string. (Decision #1, #8)
 
 #### Scenario: GET /api/v1/categories returns 12 rows in sort_order
 
@@ -53,54 +54,35 @@ on `strip().lower()` of the LLM's emitted `category` string. (Decision #1, #8)
   `created_at`, `updated_at`
 - **AND** the 12 names are the Y-NAB-derived list agreed in decision #1
 
-### Requirement: LLM Emits Category from the Closed Set
+### Requirement: JSON Ingestion Uses the Closed Set Without Model Categorization
 
-The extraction prompt MUST include the 12 category names verbatim and the
-few-shot examples MUST use names from the set. (Decision #1, #2)
+The system MUST NOT run a model prompt or in-app model categorization for
+transactions. Transaction creation MUST use supplied JSON category input: a
+canonical `category_id` resolves to one of the seeded categories, while a
+legacy `category` string is preserved without inferring an ID. (Decision #1, #2)
 
-#### Scenario: build_extraction_prompt output contains all 12 names
+#### Scenario: Canonical category ID resolves to the seeded name
 
-- **GIVEN** the prompt module is loaded
-- **WHEN** the test calls `build_extraction_prompt("NACIONAL", "")` and asserts
-  on the rendered string
-- **THEN** every one of the 12 seeded category names appears at least once in
-  the rendered prompt
-- **AND** the few-shot example output for NACIONAL uses names from the set
-- **AND** the few-shot example output for INTERNACIONAL uses names from the set
-
-### Requirement: Ingestion Validates Category Against the Seed
-
-`_build_transactions` MUST resolve the LLM's emitted `category` string against
-the seeded set in a single query, then build a `Transaction` row whose
-`category_id`, `category`, and `low_confidence` reflect the result. A hit sets
-`category_id=cat.id`, `category=cat.name`, `low_confidence=False`. A miss sets
-`category_id=NULL`, preserves the LLM's string in `category` (or
-`"Uncategorized"` when the LLM emitted `None` or an empty string), and sets
-`low_confidence=True`. (Decision #1, #2, #8)
-
-#### Scenario: Hit on a valid closed-set name
-
-- **GIVEN** the seed is migrated and the LLM emits a transaction with
-  `category="Food"`
-- **WHEN** the ingestion runs `_build_transactions`
+- **GIVEN** the seed is migrated and a transaction request supplies a
+  `category_id` for the `Food` category
+- **WHEN** transaction creation runs
 - **THEN** the resulting `Transaction` row has
   `category_id=<seed.Food.id>`, `category="Food"`, `low_confidence=False`
 
-#### Scenario: Miss on a name not in the closed set
+#### Scenario: Legacy category string is not resolved
 
-- **GIVEN** the seed is migrated and the LLM emits a transaction with
-  `category="PetStore"` (not in the set)
-- **WHEN** the ingestion runs `_build_transactions`
+- **GIVEN** the seed is migrated and a transaction request supplies
+  `category="PetStore"` with no `category_id`
+- **WHEN** transaction creation runs
 - **THEN** the resulting `Transaction` row has `category_id=NULL`,
   `category="PetStore"`, `low_confidence=True`
 
-#### Scenario: Miss on a null or empty category
+#### Scenario: Missing category remains uncategorized
 
-- **GIVEN** the seed is migrated and the LLM emits a transaction with
-  `category=None` (or `""`)
-- **WHEN** the ingestion runs `_build_transactions`
+- **GIVEN** a transaction request supplies neither `category_id` nor `category`
+- **WHEN** transaction creation runs
 - **THEN** the resulting `Transaction` row has `category_id=NULL`,
-  `category="Uncategorized"`, `low_confidence=True`
+  `category=NULL`, `low_confidence=True`
 
 ### Requirement: PATCH Endpoint Accepts category_id with Write-Through
 

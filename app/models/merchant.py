@@ -27,7 +27,7 @@ Why a separate alias table
 The raw bank description is needed for two things: debugging (what
 did the bank actually print?) and re-derivation (the same bank can
 change its format over time). Storing both the raw and the normalized
-form on the same row would work for the first upload, but a single
+form on the same row would work for the first occurrence, but a single
 merchant typically has many aliases (``"MCDONALDS SUC 12"``,
 ``"MCDONALDS SUC 13"``, ``"MCDONALDS SUC VINA"``) — keeping the
 ``UNIQUE`` on the raw text and an index on the normalized form lets
@@ -66,8 +66,8 @@ class MerchantAliasSource(enum.StrEnum):
     * ``user`` — created by the user via ``POST /api/v1/merchants/
       {id}/aliases`` to bind an extra bank-description variant to
       an existing merchant.
-    * ``llm`` — created by the opt-in LLM helper when the
-      deterministic path missed. Carries a ``confidence`` score.
+    * ``llm`` — historical source from the removed opt-in LLM helper.
+      Retained so legacy rows remain readable.
     """
 
     AUTO = "auto"
@@ -148,7 +148,7 @@ class MerchantAlias(UUIDMixin, TimestampMixin, Base):
 
     * ``UNIQUE(alias_text)`` — no two merchants can claim the same
       raw description. The constraint is enforced at the database
-      level so a race between two concurrent ingests fails
+      level so a race between two concurrent writes fails
       cleanly with an :class:`sqlalchemy.exc.IntegrityError` (the
       service catches it and re-queries, per design decision D3).
     * Non-unique index on ``normalized`` — speeds up the per-row
@@ -171,9 +171,9 @@ class MerchantAlias(UUIDMixin, TimestampMixin, Base):
         One of :class:`MerchantAliasSource`. Tracks the origin of
         the row for audit.
     confidence:
-        Optional confidence score (0-1). Populated only when
-        ``source='llm'``; ``NULL`` for ``auto`` and ``user``
-        aliases.
+        Optional historical confidence score (0-1). Populated only
+        on legacy rows with ``source='llm'``; ``NULL`` for ``auto``
+        and ``user`` aliases.
     """
 
     __tablename__ = "merchant_aliases"

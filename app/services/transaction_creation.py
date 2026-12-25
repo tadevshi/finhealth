@@ -449,7 +449,7 @@ class TransactionCreationService:
 
         API parents carry the caller's UUID, card and dates, null file
         fields/errors, ``source=api`` and ``status=completed`` (the atomic
-        write completed; PDF extraction never ran). Insert ordering
+        write completed; no file import ran). Insert ordering
         prevents reversed multi-parent requests from deadlocking on the
         parent keys. Only the statement PK unique violation is classified
         as a parent race (409 ``statement_creation_conflict``); every other
@@ -525,8 +525,8 @@ class TransactionCreationService:
         Descriptions longer than the alias storage width, or canonical
         keys longer than the merchant-name width, are left unbound instead
         of risking a database length error; the full description is still
-        preserved verbatim on the transaction row. The optional LLM path
-        is never reachable from here.
+        preserved verbatim on the transaction row. Only the deterministic
+        normalizer is reachable from here.
         """
         canonical = normalize(item.description)
         if len(item.description) > _MERCHANT_RAW_MAX or len(canonical) > _MERCHANT_CANONICAL_MAX:

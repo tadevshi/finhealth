@@ -975,27 +975,6 @@ class TestAtomicPersistence:
             assert row.merchant_id is None
             assert row.description == description
 
-    async def test_llm_path_never_invoked(
-        self, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Creation never calls the optional LLM resolver, even on misses."""
-        statement_id, _ = await _seed_parent(engine)
-
-        def _explode(*args: object, **kwargs: object) -> None:
-            raise AssertionError("resolve_merchant_with_llm must never be called")
-
-        monkeypatch.setattr(MerchantNormalizer, "resolve_merchant_with_llm", _explode)
-        factory = create_session_factory(engine)
-        async with factory() as session:
-            await TransactionCreationService(session).create_many(
-                [_service_item(statement_id, description="ZARA STORE 7")]
-            )
-        factory = create_session_factory(engine)
-        async with factory() as session:
-            result = await session.execute(select(Transaction))
-            row = result.scalar_one()
-            assert row.merchant_id is not None  # deterministic auto-create bound it
-
     async def test_merchant_defaults_do_not_infer_category(self, engine: AsyncEngine) -> None:
         """A known merchant's default category never fills the transaction row."""
         statement_id, _ = await _seed_parent(engine)

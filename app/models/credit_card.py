@@ -45,8 +45,8 @@ class CreditCard(UUIDMixin, TimestampMixin, Base):
         ISO-4217 currency code (``"CLP"``, ``"USD"``). 3-letter codes
         are the dominant convention, hence ``String(3)``.
     is_active:
-        When ``False`` the card is hidden from new uploads but its
-        statements and transactions remain in the database.
+        When ``False`` the card is inactive for new statements but its
+        existing statements and transactions remain in the database.
     bank:
         Many-to-one relationship to :class:`Bank`.
     statements:

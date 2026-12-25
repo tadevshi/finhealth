@@ -1,7 +1,7 @@
 """Bank-related HTTP endpoints.
 
 Exposes a read-only listing of every :class:`app.models.Bank` row the
-UI needs to populate a dropdown. The endpoint is intentionally tiny:
+UI needs to populate a selector. The endpoint is intentionally tiny:
 no pagination, no filters, no POST. Banks are seeded by the
 migration; operators do not add them at runtime in Phase 1.
 
@@ -9,7 +9,8 @@ The response is a small subset of the full bank row — ``id``,
 ``name``, ``display_name`` — so the front-end has everything it
 needs to render ``<option value="<name>"><display_name></option>``
 without a second round-trip. ``password_formula`` is *not* exposed;
-it is an internal detail and has no place in a UI payload.
+it is retained historical bank metadata and has no place in a UI
+payload.
 """
 
 from __future__ import annotations
@@ -31,9 +32,9 @@ router: APIRouter = APIRouter(prefix="/banks", tags=["banks"])
 class BankListItem(BaseModel):
     """One row in the ``GET /banks`` response.
 
-    The model is deliberately narrow: only the fields the
-    upload form needs. ``password_formula`` is internal and is
-    never sent to the client.
+    The model is deliberately narrow: only the fields the UI
+    selector needs. ``password_formula`` is historical internal
+    metadata and is never sent to the client.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -46,7 +47,7 @@ class BankListItem(BaseModel):
 @router.get(
     "",
     response_model=list[BankListItem],
-    summary="List the active banks available for statement upload",
+    summary="List the active banks available for selection",
     responses={
         status.HTTP_200_OK: {
             "description": "A list of active banks. May be empty before the seed migration runs.",
@@ -61,8 +62,8 @@ async def list_banks(
 
     Only ``is_active=True`` rows are returned so a bank that has
     been soft-disabled in the future does not appear in the
-    upload dropdown. Ordering is by ``display_name`` (the
-    human-readable label) so the dropdown reads alphabetically
+    selector. Ordering is by ``display_name`` (the
+    human-readable label) so the selector reads alphabetically
     by what the user sees, not by the internal ``name`` slug.
     """
     result = await session.execute(

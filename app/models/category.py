@@ -8,8 +8,8 @@ categories at runtime through the API, only through a new migration.
 The two name columns are split on purpose:
 
 * ``name`` — short stable identifier used in code and lookups (e.g.
-  ``"Dining Out"``). The LLM is told to emit this value verbatim and the
-  ingestion layer does a case-insensitive match against it.
+  ``"Dining Out"``). The JSON transaction-creation layer and
+  historical imports match this value case-insensitively.
 * ``display_name`` — human-readable label shown in the UI (e.g.
   ``"Food & Dining"``). Marketing can re-brand without breaking
   lookups.
@@ -47,8 +47,8 @@ class Category(UUIDMixin, TimestampMixin, Base):
     id:
         UUID primary key (from :class:`UUIDMixin`).
     name:
-        Short stable identifier (unique). The LLM is told to emit
-        this value verbatim.
+        Short stable identifier (unique). Matched case-insensitively
+        when resolving transaction categories.
     display_name:
         Human-readable label shown in the UI.
     sort_order:

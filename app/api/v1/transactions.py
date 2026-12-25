@@ -8,12 +8,14 @@ individual :class:`app.models.Transaction` rows:
 * :func:`create_transaction_batch` — JSON batch creation (1-200 items).
 * :func:`update_transaction` — patch a single transaction's category.
 
-Statement creation (PDF upload) lives in :mod:`app.api.v1.statements`;
-the boundary follows the aggregate root: a statement owns its
-transactions, but reading, creating and editing individual rows does
-not require loading the parent statement. Creation delegates all
-business rules to :class:`TransactionCreationService` — the handlers
-below are thin transport shims.
+Statements and transactions are created through this JSON API (the
+legacy PDF upload endpoint was removed; statement lookup remains in
+:mod:`app.api.v1.statements`). The boundary follows the aggregate
+root: a statement owns its transactions, but reading, creating and
+editing individual rows does not require loading the parent statement.
+Creation delegates all business rules to
+:class:`TransactionCreationService` — the handlers below are thin
+transport shims.
 """
 
 from __future__ import annotations
@@ -132,7 +134,7 @@ class TransactionCategoryUpdate(BaseModel):
 
     * ``category_id`` — a UUID from the seeded closed set. The
       endpoint writes the FK *and* the denormalized ``category``
-      string (the LLM-readable label) in a single transaction,
+      string (the human-readable label) in a single transaction,
       and marks the row ``low_confidence=False``. A 404 is
       returned if the UUID does not match any row.
     * ``category`` — a free-form string. **Deprecated**: the
@@ -163,7 +165,7 @@ class TransactionCategoryUpdate(BaseModel):
             "low_confidence=True and a deprecation log is emitted."
         ),
     )
-    category_id: uuid.UUID | None | _ClearCategoryIdSentinel = Field(
+    category_id: uuid.UUID | _ClearCategoryIdSentinel | None = Field(
         default=None,
         description=(
             "UUID of a seeded Category row. When supplied, the FK and the "
@@ -562,11 +564,11 @@ async def update_transaction(
 
     Empty bodies (neither field supplied) are rejected with 422
     so the caller knows the call was a no-op. The other
-    transaction fields are derived from the source PDF and the
-    LLM extraction; letting the user edit them in the same
-    endpoint would let a typo silently rewrite history, so the
-    body schema is closed (extra fields are rejected with 422
-    by the Pydantic layer).
+    transaction fields are supplied by the JSON creation payload or
+    retained from historical imports; letting the user edit them in the
+    same endpoint would let a typo silently rewrite history, so the
+    body schema is closed (extra fields are rejected with 422 by the
+    Pydantic layer).
 
     Phase 2 PR #3 — Accept header negotiation & form-encoded body
     -------------------------------------------------------------
@@ -624,9 +626,8 @@ async def update_transaction(
         # row, so we clear the FK, drop the denormalized
         # string, and mark the row ``low_confidence=True``
         # (no category to be confident about). This is the
-        # same end-state as the ingestion path for an
-        # LLM-emitted ``category=None`` per PR #2 spec
-        # scenario 6.
+        # same end-state as a historical ingested row with
+        # ``category=None`` per PR #2 spec scenario 6.
         transaction.category_id = None
         transaction.category = None
         transaction.low_confidence = True

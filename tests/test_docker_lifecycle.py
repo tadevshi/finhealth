@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -72,17 +73,34 @@ def test_compose_passes_structured_postgres_settings_without_database_url() -> N
     assert all("/app/data" not in volume for volume in finhealth_volumes)
 
 
-def test_self_hosted_file_is_an_overlay_without_another_migration_owner() -> None:
-    base = BASE_COMPOSE.read_text(encoding="utf-8")
-    overlay = SELF_HOSTED_COMPOSE.read_text(encoding="utf-8")
-    compose = _compose(SELF_HOSTED_COMPOSE)
+def test_base_compose_omits_removed_llm_and_pdf_settings() -> None:
+    compose = _compose(BASE_COMPOSE)
     services = compose["services"]
     assert isinstance(services, dict)
+    finhealth = services["finhealth"]
+    assert isinstance(finhealth, dict)
+    environment = _environment(finhealth)
 
+    removed_settings = {
+        "LLM_PROVIDER",
+        "LLM_API_ENDPOINT",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "LLM_TIMEOUT",
+        "LLM_MAX_RETRIES",
+        "LLM_MAX_INPUT_CHARS",
+        "LLM_CHUNK_OVERLAP_CHARS",
+        "PDF_UPLOAD_DIR",
+        "MAX_FILE_SIZE_MB",
+    }
+    assert removed_settings.isdisjoint(environment)
+    assert "ollama" not in services
+
+
+def test_self_hosted_overlay_is_removed() -> None:
+    base = BASE_COMPOSE.read_text(encoding="utf-8")
     assert "migrate:" in base
-    assert "migrate:" not in overlay
-    assert "alembic upgrade" not in overlay
-    assert "ollama" in services
+    assert not SELF_HOSTED_COMPOSE.exists()
 
 
 def test_dockerfile_runtime_starts_uvicorn_without_running_alembic() -> None:
@@ -91,3 +109,22 @@ def test_dockerfile_runtime_starts_uvicorn_without_running_alembic() -> None:
 
     assert '"uvicorn", "app.main:app"' in command
     assert "alembic upgrade" not in command
+
+
+def test_dockerfile_drops_pdf_runtime_libraries_and_keeps_shared_history_mount() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    for removed in ("libgl1", "libglib2.0-0", "pikepdf", "pdfplumber"):
+        assert removed not in dockerfile
+    assert "mkdir -p /app/shared" in dockerfile
+
+
+def test_pyproject_drops_pdf_and_llm_runtime_dependencies() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    runtime = project["project"]["dependencies"]
+    dev = project["project"]["optional-dependencies"]["dev"]
+
+    for package in ("pikepdf", "markitdown", "pdfplumber", "httpx"):
+        assert not any(dep.startswith(package) for dep in runtime)
+    assert not any(dep.startswith("reportlab") for dep in dev)
+    assert any(dep.startswith("httpx") for dep in dev)

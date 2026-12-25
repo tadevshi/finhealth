@@ -6,10 +6,8 @@
 #              wheel of the production package. Dev extras
 #              (pytest, ruff, mypy, ...) are intentionally *not*
 #              installed; only the wheel they produce matters.
-#   runtime  — slim image with the wheel + system libraries needed
-#              by pdfplumber (Pillow transitively) and pikepdf
-#              (libqpdf). Runs as an unprivileged user, applies
-#              serves the HTTP application on :8000. Compose owns migrations.
+#   runtime  — slim image with the wheel and no PDF system libraries.
+#              Serves the HTTP application on :8000. Compose owns migrations.
 
 # ---------------------------------------------------------------------------
 # Stage 1 — build the production wheel
@@ -59,30 +57,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# System libraries for the PDF pipeline.
-#
-#   * ``libgl1`` — the Debian 12+ replacement for the removed
-#     ``libgl1-mesa-glx`` metapackage. Pulled in transitively by
-#     Pillow, which pdfplumber uses for image rendering.
-#   * ``libglib2.0-0`` — runtime dependency of libcairo / pango
-#     (also pulled in by Pillow on some wheels).
-#
-# ``markitdown[all]`` (the new PDF-to-Markdown extractor) is
-# pure-Python plus ``magika`` (which vendors an ONNX model); it
-# does not introduce additional system-level shared libraries
-# beyond what ``pdfplumber`` already needed. If a future extra is
-# added (e.g. ``[audio]`` or ``[video]``), ``ffmpeg`` would have
-# to land here too.
-#
-# ``--no-install-recommends`` keeps the layer as small as possible;
-# ``rm -rf /var/lib/apt/lists/*`` drops the apt cache so it does not
-# bloat the final image.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libgl1 \
-        libglib2.0-0 \
-    && rm -rf /var/lib/apt/lists/*
-
 # Install the production wheel from the builder stage, then drop
 # the wheel directory. Because the wheel was built *without* the
 # ``[dev]`` extras, the runtime image does not contain pytest,
@@ -99,8 +73,9 @@ COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 
-# The application retains uploaded PDFs on the shared bind mount. PostgreSQL
-# persistence is owned by its named Compose volume, not the application image.
+# Historical PDF files live on the shared bind mount for preservation;
+# JSON-only ingestion writes no files. PostgreSQL persistence is owned by its
+# named Compose volume, not the application image.
 RUN mkdir -p /app/shared
 
 EXPOSE 8000

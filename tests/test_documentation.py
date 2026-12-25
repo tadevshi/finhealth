@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SELF_HOSTED_COMPOSE = "docker compose -f docker-compose.yml -f docker-compose.self-hosted.yml"
 
 
 def test_environment_template_uses_only_structured_postgres_settings() -> None:
@@ -40,16 +39,13 @@ def test_readme_has_a_postgresql_compose_lifecycle_runbook() -> None:
     assert "sqlite" not in readme.lower()
 
 
-def test_self_hosted_commands_and_database_tools_are_compose_native() -> None:
+def test_database_tools_are_compose_native() -> None:
     environment = (ROOT / ".env.example").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    pull_script = (ROOT / "scripts/pull-ollama-model.sh").read_text(encoding="utf-8")
 
-    for document in (environment, readme, pull_script):
+    for document in (environment, readme):
         assert "docker compose -f docker-compose.self-hosted.yml" not in document
 
-    assert f"{SELF_HOSTED_COMPOSE} up -d" in environment
-    assert f"{SELF_HOSTED_COMPOSE} exec ollama ollama pull" in pull_script
     assert 'sh -c \'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc\'' in readme
     assert 'sh -c \'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB"\'' in readme
     assert 'sh -c \'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"\'' in readme
@@ -58,6 +54,44 @@ def test_self_hosted_commands_and_database_tools_are_compose_native() -> None:
     )
     assert "docker start finhealth" in readme
     assert "docker volume rm finhealth_postgres_data" in readme
+
+
+def test_pdf_and_ollama_artifacts_are_removed() -> None:
+    assert not (ROOT / "docker-compose.self-hosted.yml").exists()
+    assert not (ROOT / "scripts/pull-ollama-model.sh").exists()
+    assert not (ROOT / "scripts/bench_pdf_extraction.py").exists()
+
+
+def test_readme_documents_json_only_ingestion_without_model_credentials() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "JSON" in readme
+    assert "POST /api/v1/transactions/batch" in readme
+    assert "POST `/api/v1/transactions`" in readme or "POST `/api/v1/transactions/batch`" in readme
+    assert "no model credentials" in readme.lower()
+    for removed in (
+        "LLM_PROVIDER",
+        "LLM_API_ENDPOINT",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "PDF_UPLOAD_DIR",
+        "MAX_FILE_SIZE_MB",
+        "/api/v1/statements/upload",
+        "markitdown",
+        "pull-ollama-model.sh",
+        "docker-compose.self-hosted.yml",
+    ):
+        assert removed not in readme
+
+
+def test_readme_warns_about_external_model_privacy() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    lower = readme.lower()
+
+    assert "privacy" in lower
+    assert "external" in lower
+    assert "shared" in lower
+    assert "historical" in lower
 
 
 def test_readme_assigns_migrations_to_the_compose_owner() -> None:
