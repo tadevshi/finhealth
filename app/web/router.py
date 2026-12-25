@@ -6,7 +6,7 @@ Server-rendered pages using Jinja2 templates. The base template
 single ``index`` handler is enough for the Phase 0 MVP.
 
 The router is mounted at the application root (no prefix) by
-:mod:`app.main`. ``GET /`` redirects to ``/upload``; the API
+:mod:`app.main`. ``GET /`` redirects to ``/dashboard``; the API
 surface lives under ``/api/v1`` and is wired separately by
 :mod:`app.api.v1.router`.
 """
@@ -27,7 +27,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_session
-from app.models.bank import Bank
 from app.models.category import Category
 from app.models.credit_card import CreditCard
 from app.models.statement import Statement
@@ -255,66 +254,18 @@ async def _list_categories(session: AsyncSession) -> list[Category]:
 @web_router.get(
     "/",
     response_class=RedirectResponse,
-    summary="Root — redirect to the upload page",
+    summary="Root — redirect to the dashboard",
     status_code=307,
 )
 async def index() -> RedirectResponse:
-    """Redirect ``/`` to ``/upload``.
+    """Redirect ``/`` to ``/dashboard``.
 
-    The upload page is the natural starting point: every other
-    page is downstream of having ingested a statement. Using a
+    The dashboard is the natural entry point and the upload page
+    has been retired in favour of API-only JSON ingestion. Using a
     307 (rather than 302) preserves the HTTP method, which
     matters if a future endpoint accepts POST at the root.
     """
-    return RedirectResponse(url="/upload", status_code=307)
-
-
-@web_router.get(
-    "/upload",
-    response_class=HTMLResponse,
-    summary="Statement upload page (drag-and-drop form)",
-    responses={
-        200: {
-            "description": "Server-rendered upload page with the bank dropdown "
-            "and the drag-and-drop zone.",
-            "content": {"text/html": {}},
-        },
-    },
-)
-async def upload_page(
-    request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> HTMLResponse:
-    """Render the upload page.
-
-    The bank dropdown is populated server-side from the
-    ``banks`` table so the page is meaningful with JavaScript
-    disabled and the LLM never has to make a follow-up request
-    just to render a ``<select>``.
-
-    Parameters
-    ----------
-    request:
-        The current FastAPI request — required by
-        :class:`Jinja2Templates` for URL generation.
-    session:
-        A request-scoped :class:`AsyncSession` used to read the
-        active bank rows. The dependency rolls back on
-        exception, so a render error cannot leave a half-built
-        transaction open.
-    """
-    result = await session.execute(
-        select(Bank).where(Bank.is_active.is_(True)).order_by(Bank.display_name.asc())
-    )
-    banks = list(result.scalars().all())
-
-    app_name: str = request.app.state.settings.APP_NAME
-    context: dict[str, Any] = {"app_name": app_name, "banks": banks}
-    return templates.TemplateResponse(
-        request=request,
-        name="upload.html",
-        context=context,
-    )
+    return RedirectResponse(url="/dashboard", status_code=307)
 
 
 @web_router.get(

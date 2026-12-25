@@ -2,9 +2,6 @@
 
 Covers Work Unit 5 of the Phase 1 chain:
 
-* ``GET /upload`` — renders the drag-and-drop form, populates the
-  bank dropdown from the database, and ships the right form
-  attributes so the client-side Alpine + fetch flow works.
 * ``GET /transactions`` — renders the filter form and an empty
   state when the database is empty.
 * ``GET /transactions/rows`` — the HTMX partial endpoint returns
@@ -47,20 +44,8 @@ from app.models.transaction import Transaction
 # Constants — markers used in the assertions
 # ---------------------------------------------------------------------------
 
-UPLOAD_PATH = "/upload"
 TRANSACTIONS_PATH = "/transactions"
 ROWS_PATH = "/transactions/rows"
-
-# Form-field test ids — pin the contract so the test catches a
-# template rename. The card number, cardholder, and currency
-# are no longer in the form: they are read off the PDF by the
-# LLM. The form only ships the bank dropdown, the RUT
-# input, and the file picker.
-BANK_SELECT_TESTID = 'data-testid="bank-select"'
-RUT_INPUT_TESTID = 'data-testid="rut-input"'
-SUBMIT_TESTID = 'data-testid="upload-submit"'
-FILE_INPUT_TESTID = 'data-testid="file-input"'
-FILE_NAME_TESTID = 'data-testid="file-name"'
 
 # Transactions page markers
 FILTER_FORM_TESTID = 'data-testid="filter-form"'
@@ -314,23 +299,14 @@ async def seeded_categories(
 
 
 # ---------------------------------------------------------------------------
-# Upload page
+# Shared layout
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_upload_page_returns_200_html(client: AsyncClient) -> None:
-    """``GET /upload`` renders with status 200 and HTML content type."""
-    response = await client.get(UPLOAD_PATH)
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("path", [UPLOAD_PATH, TRANSACTIONS_PATH])
-async def test_shared_pages_render_correct_footer_structure(client: AsyncClient, path: str) -> None:
+async def test_transactions_page_renders_correct_footer_structure(client: AsyncClient) -> None:
     """The default footer stays inside the shared main content column."""
-    body = (await client.get(path)).text
+    body = (await client.get(TRANSACTIONS_PATH)).text
     content_column_start = body.index('<div class="flex-1 flex flex-col min-w-0"')
     main_start = body.index('<main class="flex-1">', content_column_start)
     main_end = body.index("</main>", main_start)
@@ -345,131 +321,29 @@ async def test_shared_pages_render_correct_footer_structure(client: AsyncClient,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "active_path"),
-    [(UPLOAD_PATH, UPLOAD_PATH), (TRANSACTIONS_PATH, TRANSACTIONS_PATH)],
-)
-async def test_non_dashboard_pages_render_shared_navigation(
-    client: AsyncClient, path: str, active_path: str
-) -> None:
-    """Upload and transactions expose the shared dashboard destinations."""
-    body = (await client.get(path)).text
+async def test_non_dashboard_pages_render_shared_navigation(client: AsyncClient) -> None:
+    """Transactions exposes the shared dashboard destination without the retired upload link."""
+    body = (await client.get(TRANSACTIONS_PATH)).text
     nav_start = body.index('<nav class="order-3 flex w-full')
     nav_end = body.index("</nav>", nav_start)
     nav = body[nav_start:nav_end]
 
-    for destination in ("/dashboard", TRANSACTIONS_PATH, UPLOAD_PATH):
+    for destination in ("/dashboard", TRANSACTIONS_PATH):
         assert f'href="{destination}"' in nav
         response = await client.get(destination)
         assert response.status_code == 200
+    assert 'href="/upload"' not in nav
 
-    active_start = nav.index(f'<a href="{active_path}"')
+    active_start = nav.index(f'<a href="{TRANSACTIONS_PATH}"')
     active_end = nav.index("</a>", active_start)
     active_link = nav[active_start:active_end]
     assert 'aria-current="page"' in active_link
     assert "bg-accent/15" in active_link
 
-    for destination in ("/dashboard", TRANSACTIONS_PATH, UPLOAD_PATH):
-        if destination == active_path:
-            continue
+    for destination in ("/dashboard",):
         link_start = nav.index(f'<a href="{destination}"')
         link_end = nav.index("</a>", link_start)
         assert 'aria-current="page"' not in nav[link_start:link_end]
-
-
-@pytest.mark.asyncio
-async def test_upload_page_extends_base_layout(client: AsyncClient) -> None:
-    """The page inherits the shared ``base.html`` (Tailwind, HTMX, Alpine)."""
-    body = (await client.get(UPLOAD_PATH)).text
-    assert "tailwindcss" in body
-    assert "htmx" in body
-    assert "alpinejs" in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_has_required_form_fields(client: AsyncClient) -> None:
-    """Every form field and the submit button are present with their testids.
-
-    Card number, cardholder, and currency are no longer in
-    the form: the LLM reads them off the PDF. The form ships
-    only the bank dropdown, the RUT input, and the file
-    picker.
-    """
-    body = (await client.get(UPLOAD_PATH)).text
-
-    assert BANK_SELECT_TESTID in body
-    assert RUT_INPUT_TESTID in body
-    assert SUBMIT_TESTID in body
-    assert FILE_INPUT_TESTID in body
-    assert FILE_NAME_TESTID in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_omits_removed_form_fields(client: AsyncClient) -> None:
-    """Card number, cardholder, and currency are no longer in the form.
-
-    Regression guard: a refactor that accidentally re-adds
-    them would break the UX goal of having the LLM populate
-    those fields.
-    """
-    body = (await client.get(UPLOAD_PATH)).text
-    assert 'name="card_number_masked"' not in body
-    assert 'name="cardholder"' not in body
-    assert 'name="currency"' not in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_populates_bank_dropdown(
-    client: AsyncClient, seeded_banks: list[Bank]
-) -> None:
-    """Every seeded bank is rendered as an ``<option>`` in the dropdown.
-
-    The dropdown value is the bank ``name`` (the stable internal
-    identifier, matching the form field ``name="bank_name"`` in
-    the upload endpoint), not ``display_name``. ``display_name``
-    is shown as the user-facing label.
-    """
-    body = (await client.get(UPLOAD_PATH)).text
-    for bank in seeded_banks:
-        assert f'value="{bank.name}"' in body
-        assert bank.display_name in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_has_alpine_drag_and_drop(client: AsyncClient) -> None:
-    """The drop zone is wired with Alpine ``@dragover``/``@drop`` handlers."""
-    body = (await client.get(UPLOAD_PATH)).text
-    assert "@dragover.prevent" in body
-    assert "@dragleave.prevent" in body
-    assert "@drop.prevent" in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_has_drop_zone_state(client: AsyncClient) -> None:
-    """The Alpine component tracks ``dragging`` and ``file`` state."""
-    body = (await client.get(UPLOAD_PATH)).text
-    assert "dragging:" in body or "dragging =" in body
-    assert "file:" in body or "file =" in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_uses_only_pdf(client: AsyncClient, seeded_banks: list[Bank]) -> None:
-    """The file input has ``accept="application/pdf,.pdf"``."""
-    body = (await client.get(UPLOAD_PATH)).text
-    assert 'accept="application/pdf' in body
-
-
-@pytest.mark.asyncio
-async def test_upload_page_renders_with_no_banks(client: AsyncClient) -> None:
-    """The upload page renders with the empty-state option when no banks are seeded.
-
-    Defence against a fresh checkout where the seed migration has
-    not been run: the page should still load (no 500) and show the
-    ``-- Select a bank --`` placeholder.
-    """
-    response = await client.get(UPLOAD_PATH)
-    assert response.status_code == 200
-    assert "-- Select a bank --" in response.text
 
 
 # ---------------------------------------------------------------------------

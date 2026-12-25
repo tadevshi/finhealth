@@ -337,7 +337,7 @@ async def test_dashboard_shell_navigation_uses_valid_active_links(client: AsyncC
     body = (await client.get(DASHBOARD_PATH)).text
     assert 'href="/dashboard"' in body
     assert 'href="/transactions"' in body
-    assert 'href="/upload"' in body
+    assert 'href="/upload"' not in body
     assert 'href="#dashboard-recurring"' in body
     assert 'href="/recurring"' not in body
     assert 'href="/settings"' not in body
@@ -345,11 +345,11 @@ async def test_dashboard_shell_navigation_uses_valid_active_links(client: AsyncC
     assert 'data-testid="shared-navigation"' not in body
     assert "Phase 0 foundation." not in body
     assert 'aria-current="page"' in body
-    assert body.count('data-testid="dashboard-nav-link"') == 4
-    assert body.count('data-testid="dashboard-mobile-nav-link"') == 4
+    assert body.count('data-testid="dashboard-nav-link"') == 3
+    assert body.count('data-testid="dashboard-mobile-nav-link"') == 3
     assert body.count("min-h-11") >= 8
 
-    for path in ("/dashboard", "/transactions", "/upload"):
+    for path in ("/dashboard", "/transactions"):
         response = await client.get(path)
         assert response.status_code == 200
 
@@ -1321,7 +1321,7 @@ async def test_seed_provenance_markers_never_reach_rendered_names(
 
 
 @pytest.mark.asyncio
-async def test_dashboard_is_declared_spanish_chile_and_upload_stays_english(
+async def test_dashboard_is_declared_spanish_chile_and_transactions_stays_english(
     client: AsyncClient,
 ) -> None:
     """Dashboard copy is Spanish (Chile); unrelated pages keep their language."""
@@ -1331,8 +1331,8 @@ async def test_dashboard_is_declared_spanish_chile_and_upload_stays_english(
     assert "Refresh dashboard" not in dashboard
     assert "Live overview" not in dashboard
 
-    upload = (await client.get("/upload")).text
-    assert '<html lang="en"' in upload
+    transactions = (await client.get("/transactions")).text
+    assert '<html lang="en"' in transactions
 
 
 @pytest.mark.asyncio
@@ -1599,15 +1599,16 @@ async def test_transactions_category_filter_uses_public_name_without_changing_ra
 
 
 @pytest.mark.asyncio
-async def test_upload_bank_display_name_is_public_but_value_and_json_remain_raw(
+async def test_dashboard_bank_display_name_is_public_but_stored_and_json_remain_raw(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     seeded_world: dict[str, object],
 ) -> None:
-    """Bank display sanitization never changes submitted bank value, stored data, or API output."""
+    """Bank display sanitization never changes stored data or API output."""
     from app.cli import seed_demo
 
     bank_id = seeded_world["bank_id"]  # type: ignore[arg-type]
+    card_a_id = seeded_world["card_a_id"]  # type: ignore[arg-type]
     async with session_factory() as session:
         bank = await session.get(Bank, bank_id)
         assert bank is not None
@@ -1616,17 +1617,19 @@ async def test_upload_bank_display_name_is_public_but_value_and_json_remain_raw(
         bank.display_name = raw_display_name
         await session.commit()
 
-    body = (await client.get("/upload")).text
+    body = (await client.get(DASHBOARD_PATH)).text
     assert raw_display_name not in body
     assert seed_demo.SEED_PROVENANCE not in body
     assert "[finhealth-demo-seed" not in body
-    bank_option = re.search(
-        rf'<option value="{re.escape(bank_name)}"[^>]*>\s*(.*?)\s*</option>', body, re.DOTALL
+    card_option = re.search(
+        rf'<option value="{re.escape(str(card_a_id))}"[^>]*>\s*(.*?)\s*</option>',
+        body,
+        re.DOTALL,
     )
-    assert bank_option is not None
-    assert bank_option.group(1) == "Dashboard Web Bank"
-    assert f'value="{bank_name}"' in bank_option.group(0)
-    assert f'value="{raw_display_name}"' not in body
+    assert card_option is not None
+    label = re.sub(r"\s+", " ", card_option.group(1)).strip()
+    assert label.startswith("Dashboard Web Bank")
+    assert raw_display_name not in card_option.group(0)
 
     async with session_factory() as session:
         stored = await session.get(Bank, bank_id)
