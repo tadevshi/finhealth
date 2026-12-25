@@ -73,6 +73,21 @@ def test_compose_passes_structured_postgres_settings_without_database_url() -> N
     assert all("/app/data" not in volume for volume in finhealth_volumes)
 
 
+def test_base_compose_parameterizes_only_the_published_app_port() -> None:
+    compose = _compose(BASE_COMPOSE)
+    services = compose["services"]
+    assert isinstance(services, dict)
+    finhealth = services["finhealth"]
+    assert isinstance(finhealth, dict)
+
+    assert finhealth["ports"] == ["${APP_PORT:-8000}:8000"]
+    assert "APP_PORT" not in _environment(finhealth)
+
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert '"--port", "8000"' in dockerfile
+    assert "http://127.0.0.1:8000/api/v1/health" in dockerfile
+
+
 def test_base_compose_omits_removed_llm_and_pdf_settings() -> None:
     compose = _compose(BASE_COMPOSE)
     services = compose["services"]

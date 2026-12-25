@@ -502,6 +502,8 @@ shared data directory as a host bind mount.
 
 3. Open <http://localhost:8000>. The transactions list is at `/transactions`,
    the dashboard at `/dashboard`, and the interactive API docs at `/docs`.
+   To use a different host port, set `APP_PORT` (see
+   [Published port](#published-port-app_port)).
 
 The first `up -d` waits for PostgreSQL health, then the one-shot `migrate`
 service runs `alembic upgrade head`. `finhealth` starts only after that
@@ -517,8 +519,29 @@ from your local `.env`. The most relevant keys for a Docker deployment are:
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | *(required)* | PostgreSQL credentials and database name. |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `postgres` / `5432` | PostgreSQL connection location. |
 | `SECRET_KEY`        | `change-me-in-production`                     | Set a real random value in `.env` for production. |
+| `APP_PORT`          | `8000`                                        | Host port published to the container's fixed internal port `8000`. |
 
 No model credentials are passed to the container.
+
+### Published port (APP_PORT)
+
+Compose publishes `${APP_PORT:-8000}:8000`. `APP_PORT` changes only the host
+port; the container still listens on internal port `8000`, and its healthcheck
+still probes `http://127.0.0.1:8000/api/v1/health`.
+
+```bash
+APP_PORT=8080 docker compose up -d
+curl http://localhost:8080/api/v1/health
+```
+
+Or add `APP_PORT=8080` to `.env` and restart:
+
+```bash
+docker compose up -d
+```
+
+`APP_PORT` is not passed into the container and does not change
+`CORS_ORIGINS`.
 
 ### Volumes
 
