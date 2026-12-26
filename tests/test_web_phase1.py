@@ -23,10 +23,12 @@ for us; this module only seeds the rows it needs.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
@@ -39,6 +41,7 @@ from app.models.category import Category
 from app.models.credit_card import CreditCard
 from app.models.statement import Statement, StatementStatus
 from app.models.transaction import Transaction
+from app.web.router import templates
 
 # ---------------------------------------------------------------------------
 # Constants — markers used in the assertions
@@ -370,6 +373,63 @@ async def test_transactions_page_renders_filter_form(client: AsyncClient) -> Non
     assert 'name="max_amount"' in body
     assert 'name="description"' in body
     assert 'name="currency"' in body
+
+
+def test_transactions_date_filters_have_iso_text_and_shared_calendar_dialog() -> None:
+    """Both filters support manual ISO entry and one shared in-page calendar dialog."""
+    dates = {"date_from": "2026-04-10", "date_to": "2026-04-15"}
+    labels = {"date_from": "From", "date_to": "To"}
+    request = SimpleNamespace(url=SimpleNamespace(path=TRANSACTIONS_PATH))
+    template = templates.env.get_template("transactions.html")
+    for filters in (dates, {}):
+        body = template.render(
+            app_name="FinHealth",
+            request=request,
+            transactions=[],
+            categories=[],
+            total=0,
+            filters={
+                "statement_id": None,
+                "date_from": filters.get("date_from"),
+                "date_to": filters.get("date_to"),
+                "min_amount": None,
+                "max_amount": None,
+                "description": None,
+                "currency": None,
+                "category_id": [],
+                "uncategorized": False,
+            },
+        )
+        assert 'hx-trigger="change,' in body
+        assert "showPicker" not in body
+        for field, label in labels.items():
+            tags = re.findall(rf'<input\b[^>]*\bname="{field}"[^>]*>', body)
+            assert len(tags) == 1
+            assert 'type="text"' in tags[0]
+            assert f'value="{filters.get(field, "") or ""}"' in tags[0]
+            assert 'placeholder="YYYY-MM-DD"' in tags[0]
+            assert 'required' not in tags[0]
+            assert f'<label for="{field}"' in body
+            picker_tags = re.findall(
+                rf'<button\b[^>]*\bdata-date-picker="{field}"[^>]*>', body
+            )
+            assert len(picker_tags) == 1
+            assert 'hidden' not in picker_tags[0]
+            assert f'aria-label="Open calendar for {label}"' in picker_tags[0]
+
+        dialogs = re.findall(r'<dialog\b[^>]*\bdata-date-dialog\b[^>]*>', body)
+        assert len(dialogs) == 1
+        assert 'aria-labelledby="date-picker-title"' in dialogs[0]
+        assert "data-date-native" not in body
+        assert 'data-date-grid' in body
+        assert 'data-date-title' in body
+        assert 'aria-label="Previous month"' in body
+        assert 'aria-label="Next month"' in body
+        assert 'aria-label="Close calendar"' in body
+        for weekday in ("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"):
+            assert f">{weekday}</span>" in body
+        assert "showModal" in body
+        assert "data-date-close" in body
 
 
 @pytest.mark.asyncio
