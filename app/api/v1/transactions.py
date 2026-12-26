@@ -606,6 +606,12 @@ async def update_transaction(
     Accept header only changes the response shape, not the
     database mutation.
     """
+    # FastAPI strips blank form values before validating the form model,
+    # so ``category_id=`` arrives as ``None`` exactly like an absent field.
+    # Read the cached raw form to tell the explicit clear apart from a
+    # missing field (which remains a 422).
+    if payload.category_id is None and (await request.form()).get("category_id") == "":
+        payload.category_id = _CLEAR_CATEGORY_ID
     if payload.category_id is None and payload.category is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

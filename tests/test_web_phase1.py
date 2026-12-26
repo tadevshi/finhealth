@@ -769,6 +769,45 @@ async def test_per_row_select_rendered_with_thirteen_options(
 
 
 @pytest.mark.asyncio
+async def test_per_row_select_requests_html_response_with_same_options_after_swap(
+    client: AsyncClient,
+    seeded_categories: list[Category],
+    seeded_transactions: list[Transaction],
+) -> None:
+    """Each per-row picker asks for HTML on change and keeps that wiring after a swap.
+
+    HTMX's default ``Accept: */*`` would make the PATCH return JSON,
+    which ``outerHTML`` would insert as visible row text. Every
+    picker, including one returned by a PATCH swap, therefore has to
+    send ``Accept: text/html`` and still render the same options.
+    """
+    hx_headers_marker = "hx-headers='{\"Accept\": \"text/html\"}'"
+    body = (await client.get(ROWS_PATH)).text
+    assert body.count(CATEGORY_SELECT_TESTID) == len(seeded_transactions)
+    assert body.count(hx_headers_marker) == len(seeded_transactions)
+    assert body.count('<option value=""') == len(seeded_transactions)
+    for cat in seeded_categories:
+        assert body.count(f'value="{cat.id}"') == len(seeded_transactions)
+
+    match = re.search(r'data-transaction-id="([0-9a-f-]{36})"', body)
+    assert match is not None
+    groceries = next(c for c in seeded_categories if c.name == "Groceries")
+    response = await client.patch(
+        f"/api/v1/transactions/{match.group(1)}",
+        data={"category_id": str(groceries.id)},
+        headers={"Accept": "text/html"},
+    )
+    assert response.status_code == 200
+    swapped = response.text
+    assert "Error rendering row" not in swapped
+    assert swapped.count(CATEGORY_SELECT_TESTID) == 1
+    assert swapped.count(hx_headers_marker) == 1
+    assert swapped.count('<option value=""') == 1
+    for cat in seeded_categories:
+        assert swapped.count(f'value="{cat.id}"') == 1
+
+
+@pytest.mark.asyncio
 async def test_per_row_select_selected_option_matches_category_id(
     client: AsyncClient, seeded_categories: list[Category]
 ) -> None:
