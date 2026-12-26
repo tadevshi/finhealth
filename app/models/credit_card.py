@@ -10,9 +10,10 @@ application's threat surface small and avoids PCI-DSS scope.
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, String
+from sqlalchemy import Boolean, ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -44,6 +45,9 @@ class CreditCard(UUIDMixin, TimestampMixin, Base):
     currency:
         ISO-4217 currency code (``"CLP"``, ``"USD"``). 3-letter codes
         are the dominant convention, hence ``String(3)``.
+    credit_limit:
+        Optional per-card spending limit stored as ``Numeric(18, 2)``.
+        ``None`` when the user did not set a limit.
     is_active:
         When ``False`` the card is inactive for new statements but its
         existing statements and transactions remain in the database.
@@ -63,6 +67,10 @@ class CreditCard(UUIDMixin, TimestampMixin, Base):
     card_number_masked: Mapped[str] = mapped_column(String(25))
     cardholder: Mapped[str] = mapped_column(String(100))
     currency: Mapped[str] = mapped_column(String(3))
+    credit_limit: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 2),
+        nullable=True,
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Relationships ---------------------------------------------------------
