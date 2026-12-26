@@ -1590,9 +1590,9 @@ async def test_transactions_legacy_category_provenance_uses_public_name_without_
     body = (await client.get("/transactions")).text
     assert raw_category not in body
     assert seed_demo.SEED_PROVENANCE not in body
-    assert re.search(r'<option value="" selected>\s*Legacy category\s*</option>', body) or re.search(
-        r'<option value=""[^>]*selected[^>]*>\s*Legacy category\s*</option>', body
-    )
+    assert re.search(
+        r'<option value="" selected>\s*Legacy category\s*</option>', body
+    ) or re.search(r'<option value=""[^>]*selected[^>]*>\s*Legacy category\s*</option>', body)
 
     async with session_factory() as session:
         stored = await session.get(Transaction, txn_id)

@@ -33,7 +33,9 @@ async def test_dashboard_navigation_and_count_copy_are_chilean_spanish(client: A
 
     assert '<html lang="es-CL"' in page
     assert re.search(r"<title>.*?Resumen</title>", page)
-    navs = re.findall(r"<nav\b[^>]*aria-label=\"Navegación principal\"[^>]*>(.*?)</nav>", page, re.DOTALL)
+    navs = re.findall(
+        r"<nav\b[^>]*aria-label=\"Navegación principal\"[^>]*>(.*?)</nav>", page, re.DOTALL
+    )
     assert len(navs) == 2
     for nav in navs:
         labels = re.findall(r"<a\b[^>]*>(.*?)</a>", nav, re.DOTALL)
@@ -61,7 +63,9 @@ def _render_template(path: Path, context: dict[str, Any]) -> str:
 
 def test_category_labels_break_only_at_normal_word_boundaries() -> None:
     source = CATEGORIES_TEMPLATE.read_text(encoding="utf-8")
-    label = re.search(r'<span class="([^"]*)"[^>]*title="\{\{ cat\.display_name\|public_name \}\}"', source)
+    label = re.search(
+        r'<span class="([^"]*)"[^>]*title="\{\{ cat\.display_name\|public_name \}\}"', source
+    )
     assert label is not None
     classes = set(label.group(1).split())
     assert "break-normal" in classes
@@ -253,11 +257,11 @@ async def test_narrow_category_editor_has_keyboard_table_scroller_and_hint(
     hint_text = page[page.index(hint) : page.index(hint) + 500]
     assert re.search(r"scroll", hint_text, re.IGNORECASE)
     assert re.search(r"horizontal|horizontally|sideways|left/right arrow", hint_text, re.IGNORECASE)
-    table_match = re.search(
-        r'<table[^>]*data-testid="transactions-table"[^>]*>', page
-    )
+    table_match = re.search(r'<table[^>]*data-testid="transactions-table"[^>]*>', page)
     assert table_match is not None
-    assert any(cls.startswith("min-w-") or cls == "min-w-full" for cls in _classes(table_match.group(0)))
+    assert any(
+        cls.startswith("min-w-") or cls == "min-w-full" for cls in _classes(table_match.group(0))
+    )
 
 
 # C7 — +N% beneath a multi-month total is explicitly month-vs-month, not range change.
@@ -279,9 +283,7 @@ def test_comparison_copy_names_month_over_month_comparator_without_changing_valu
             "txn_count": 1,
         },
     )
-    match = re.search(
-        r'data-testid="dashboard-summary-comparison"[^>]*>(.*?)</p>', body, re.DOTALL
-    )
+    match = re.search(r'data-testid="dashboard-summary-comparison"[^>]*>(.*?)</p>', body, re.DOTALL)
     assert match is not None
     comparison = re.sub(r"\s+", " ", match.group(1)).strip()
     assert "+88.0%" in comparison
@@ -322,7 +324,9 @@ def test_merchant_amounts_include_explicit_currency_codes_and_values() -> None:
 
 
 # C10 — empty all-time window after earliest transaction is valid and non-inverted.
-def test_all_time_when_earliest_transaction_is_after_selected_period_is_valid_empty_window() -> None:
+def test_all_time_when_earliest_transaction_is_after_selected_period_is_valid_empty_window() -> (
+    None
+):
     period = YearMonth.parse("2026-01")
     selection = DashboardSelection(
         period=period,
@@ -362,9 +366,7 @@ def test_theme_prepaint_falls_back_to_os_preference_when_storage_throws() -> Non
     source = BASE_TEMPLATE.read_text(encoding="utf-8")
     prepaint = source[source.index("Dark-mode pre-paint") : source.index("Tailwind CSS Play CDN")]
     assert "var stored = localStorage.getItem" not in prepaint
-    assert re.search(
-        r"try\s*\{\s*var savedTheme = localStorage\.getItem\('theme'\);", prepaint
-    )
+    assert re.search(r"try\s*\{\s*var savedTheme = localStorage\.getItem\('theme'\);", prepaint)
     assert re.search(
         r"catch\s*\(err\)\s*\{[\s\S]*stored\s*=\s*null;[\s\S]*\}\s*try\s*\{\s*prefersDark",
         prepaint,
@@ -429,9 +431,9 @@ def test_primary_button_focus_ring_uses_on_primary_and_aa_contrast() -> None:
 
 def test_dark_recurring_swatches_have_accessible_foregrounds_and_border_contrast() -> None:
     source = BASE_TEMPLATE.read_text(encoding="utf-8")
-    recurring = (ROOT / "app" / "web" / "templates" / "partials" / "dashboard_recurring.html").read_text(
-        encoding="utf-8"
-    )
+    recurring = (
+        ROOT / "app" / "web" / "templates" / "partials" / "dashboard_recurring.html"
+    ).read_text(encoding="utf-8")
     assert "text-white dark:text-black" in recurring
     recurring_without_paired_foreground = recurring.replace("text-white dark:text-black", "")
     assert "text-white" not in recurring_without_paired_foreground
@@ -475,7 +477,9 @@ async def test_focus_restoration_respects_user_tab_navigation_and_only_restores_
     assert re.search(r"document\.addEventListener\(['\"]keydown['\"]", script)
     assert re.search(r"event\.key\s*===\s*['\"]Tab['\"]", script)
     assert re.search(r"if\s*\([^)]*userMovedFocus[^)]*\).*return", script, re.DOTALL)
-    assert re.search(r"if\s*\(currentActive\s*===\s*restoreFocusTarget\).*return", script, re.DOTALL)
+    assert re.search(
+        r"if\s*\(currentActive\s*===\s*restoreFocusTarget\).*return", script, re.DOTALL
+    )
     assert re.search(
         r"currentActive[\s\S]*currentActive\s*!==\s*restoreFocusTarget[\s\S]*currentActive\s*!==\s*document\.body",
         script,

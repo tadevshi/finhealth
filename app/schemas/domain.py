@@ -412,8 +412,7 @@ class TransactionCreate(BaseModel):
     raw_json: dict[str, object] | list[object] | None = Field(
         default=None,
         description=(
-            "Legacy verbatim extraction output. Preserved for historical rows "
-            "and re-derivation."
+            "Legacy verbatim extraction output. Preserved for historical rows and re-derivation."
         ),
     )
 

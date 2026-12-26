@@ -347,12 +347,8 @@ async def test_null_limit_is_labeled_distinctly_from_zero(
         null_id = null_card.id
 
     page = (await client.get(CARDS_PATH)).text
-    zero_row = re.search(
-        rf'<li[^>]*data-card-id="{re.escape(str(zero_id))}"[\s\S]*?</li>', page
-    )
-    null_row = re.search(
-        rf'<li[^>]*data-card-id="{re.escape(str(null_id))}"[\s\S]*?</li>', page
-    )
+    zero_row = re.search(rf'<li[^>]*data-card-id="{re.escape(str(zero_id))}"[\s\S]*?</li>', page)
+    null_row = re.search(rf'<li[^>]*data-card-id="{re.escape(str(null_id))}"[\s\S]*?</li>', page)
     assert zero_row is not None and null_row is not None
     assert "$ 0" in zero_row.group(0)
     assert "Sin cupo informado" not in zero_row.group(0)

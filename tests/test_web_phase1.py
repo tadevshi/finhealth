@@ -313,9 +313,7 @@ async def test_transactions_page_renders_correct_footer_structure(client: AsyncC
     content_column_start = body.index('<div class="flex-1 flex flex-col min-w-0"')
     main_start = body.index('<main class="flex-1">', content_column_start)
     main_end = body.index("</main>", main_start)
-    footer_start = body.index(
-        '<footer class="w-full shrink-0 border-t border-border">'
-    )
+    footer_start = body.index('<footer class="w-full shrink-0 border-t border-border">')
     footer_end = body.index("</footer>", footer_start)
     content_column_end = body.rfind("</div>", 0, body.index("</body>"))
 
@@ -408,21 +406,19 @@ def test_transactions_date_filters_have_iso_text_and_shared_calendar_dialog() ->
             assert 'type="text"' in tags[0]
             assert f'value="{filters.get(field, "") or ""}"' in tags[0]
             assert 'placeholder="YYYY-MM-DD"' in tags[0]
-            assert 'required' not in tags[0]
+            assert "required" not in tags[0]
             assert f'<label for="{field}"' in body
-            picker_tags = re.findall(
-                rf'<button\b[^>]*\bdata-date-picker="{field}"[^>]*>', body
-            )
+            picker_tags = re.findall(rf'<button\b[^>]*\bdata-date-picker="{field}"[^>]*>', body)
             assert len(picker_tags) == 1
-            assert 'hidden' not in picker_tags[0]
+            assert "hidden" not in picker_tags[0]
             assert f'aria-label="Open calendar for {label}"' in picker_tags[0]
 
-        dialogs = re.findall(r'<dialog\b[^>]*\bdata-date-dialog\b[^>]*>', body)
+        dialogs = re.findall(r"<dialog\b[^>]*\bdata-date-dialog\b[^>]*>", body)
         assert len(dialogs) == 1
         assert 'aria-labelledby="date-picker-title"' in dialogs[0]
         assert "data-date-native" not in body
-        assert 'data-date-grid' in body
-        assert 'data-date-title' in body
+        assert "data-date-grid" in body
+        assert "data-date-title" in body
         assert 'aria-label="Previous month"' in body
         assert 'aria-label="Next month"' in body
         assert 'aria-label="Close calendar"' in body
@@ -766,6 +762,45 @@ async def test_per_row_select_rendered_with_thirteen_options(
     # The blank option is rendered exactly once per row.
     blank_count = body.count('<option value=""')
     assert blank_count == len(seeded_transactions)
+
+
+@pytest.mark.asyncio
+async def test_per_row_select_requests_html_response_with_same_options_after_swap(
+    client: AsyncClient,
+    seeded_categories: list[Category],
+    seeded_transactions: list[Transaction],
+) -> None:
+    """Each per-row picker asks for HTML on change and keeps that wiring after a swap.
+
+    HTMX's default ``Accept: */*`` would make the PATCH return JSON,
+    which ``outerHTML`` would insert as visible row text. Every
+    picker, including one returned by a PATCH swap, therefore has to
+    send ``Accept: text/html`` and still render the same options.
+    """
+    hx_headers_marker = 'hx-headers=\'{"Accept": "text/html"}\''
+    body = (await client.get(ROWS_PATH)).text
+    assert body.count(CATEGORY_SELECT_TESTID) == len(seeded_transactions)
+    assert body.count(hx_headers_marker) == len(seeded_transactions)
+    assert body.count('<option value=""') == len(seeded_transactions)
+    for cat in seeded_categories:
+        assert body.count(f'value="{cat.id}"') == len(seeded_transactions)
+
+    match = re.search(r'data-transaction-id="([0-9a-f-]{36})"', body)
+    assert match is not None
+    groceries = next(c for c in seeded_categories if c.name == "Groceries")
+    response = await client.patch(
+        f"/api/v1/transactions/{match.group(1)}",
+        data={"category_id": str(groceries.id)},
+        headers={"Accept": "text/html"},
+    )
+    assert response.status_code == 200
+    swapped = response.text
+    assert "Error rendering row" not in swapped
+    assert swapped.count(CATEGORY_SELECT_TESTID) == 1
+    assert swapped.count(hx_headers_marker) == 1
+    assert swapped.count('<option value=""') == 1
+    for cat in seeded_categories:
+        assert swapped.count(f'value="{cat.id}"') == 1
 
 
 @pytest.mark.asyncio

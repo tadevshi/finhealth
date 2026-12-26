@@ -104,8 +104,7 @@ async def list_cards(
     responses={
         status.HTTP_201_CREATED: {
             "description": (
-                "Cards committed in CLP then USD order; one array item per "
-                "requested currency."
+                "Cards committed in CLP then USD order; one array item per requested currency."
             ),
             "model": list[CreditCardResponse],
         },

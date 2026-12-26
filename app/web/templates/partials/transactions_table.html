@@ -78,7 +78,8 @@
                     hx-patch="/api/v1/transactions/{{ txn.id }}"
                     hx-trigger="change"
                     hx-target="closest tr"
-                    hx-swap="outerHTML">
+                    hx-swap="outerHTML"
+                    hx-headers='{"Accept": "text/html"}'>
                 {# Defensive: blank option is selected if the row's
                    category_id is NULL or — pathological case — the FK
                    points at a Category row that is no longer in the

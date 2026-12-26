@@ -533,6 +533,34 @@ async def test_patch_with_empty_string_category_id_clears_fk(
 
 
 @pytest.mark.asyncio
+async def test_patch_missing_or_invalid_category_id_does_not_clear_existing_category(
+    seeded_engine: AsyncEngine, seeded_client: AsyncClient
+) -> None:
+    """Missing or invalid ``category_id`` payloads stay rejected and leave the row unchanged."""
+    tx_id = await _seed_single_tx_for_patch(seeded_engine)
+    factory = async_sessionmaker(seeded_engine, expire_on_commit=False)
+    async with factory() as session:
+        result = await session.execute(select(Category).order_by(Category.sort_order.asc()))
+        groceries_id = next(row.id for row in result.scalars().all() if row.name == "Groceries")
+
+    tagged = await seeded_client.patch(
+        f"/api/v1/transactions/{tx_id}",
+        data={"category_id": str(groceries_id)},
+    )
+    assert tagged.status_code == 200
+
+    before = (await seeded_client.get("/api/v1/transactions")).raise_for_status().json()
+    stored = next(row for row in before if row["id"] == str(tx_id))
+    assert stored["category_id"] == str(groceries_id)
+    assert stored["category"] == "Groceries"
+    assert stored["low_confidence"] is False
+    for data in ({}, {"category_id": "not-a-uuid"}):
+        response = await seeded_client.patch(f"/api/v1/transactions/{tx_id}", data=data)
+        assert response.status_code == 422
+        assert (await seeded_client.get("/api/v1/transactions")).raise_for_status().json() == before
+
+
+@pytest.mark.asyncio
 async def test_list_transactions_non_finite_amount_bound_is_422(seeded_client: AsyncClient) -> None:
     """Non-finite Decimal bounds stay a 422 client error on the JSON API.
 
