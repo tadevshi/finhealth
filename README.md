@@ -225,8 +225,8 @@ separate registrations may share the same last four digits.
 | `cardholder` | Required, 1-100 characters, not blank (whitespace-only rejected). |
 | `last_four` | Required string of exactly four ASCII digits (`0123`); leading zeros preserved. |
 | `currencies` | Required object containing one or both keys `CLP` and `USD`; empty objects and other currencies return `422`. |
-| `currencies.CLP` | `null` (no limit) or a nonnegative whole-peso limit; fractional values return `422`. |
-| `currencies.USD` | `null` (no limit) or a nonnegative limit with at most two decimal places; floats/booleans and extra decimal places return `422`. |
+| `currencies.CLP` | `null` (limit unspecified) or a nonnegative whole-peso limit; fractional values return `422`. |
+| `currencies.USD` | `null` (limit unspecified) or a nonnegative amount exactly representable in cents. Send fractional amounts as strings: `"250.500"` is accepted as `"250.50"`; `"250.501"`, floats and booleans return `422`. |
 | Request body | Decimal limits use integers or decimal strings; invalid combinations return `422` before any rows persist. Rejected input values are not echoed back. |
 
 ### JSON ingestion workflow
