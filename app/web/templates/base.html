@@ -365,6 +365,13 @@
                               {% if current_path == '/transactions' %}bg-accent/15 font-semibold text-accent-light ring-1 ring-accent/30{% else %}font-medium text-text-secondary hover:bg-surface-container-high hover:text-text-primary{% endif %}">
                         Transactions
                     </a>
+                    <a href="/cards"
+                       {% if current_path == '/cards' %}aria-current="page"{% endif %}
+                       data-testid="shared-nav-link"
+                       class="whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs
+                              {% if current_path == '/cards' %}bg-accent/15 font-semibold text-accent-light ring-1 ring-accent/30{% else %}font-medium text-text-secondary hover:bg-surface-container-high hover:text-text-primary{% endif %}">
+                        Tarjetas
+                    </a>
                 </nav>
                 <button
                     type="button"

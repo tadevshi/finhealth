@@ -374,6 +374,7 @@ def test_templates_directory_contains_required_templates() -> None:
     assert (templates_dir / "base.html").is_file(), "base.html missing"
     assert (templates_dir / "dashboard.html").is_file(), "dashboard.html missing"
     assert (templates_dir / "transactions.html").is_file(), "transactions.html missing"
+    assert (templates_dir / "cards.html").is_file(), "cards.html missing"
     assert (templates_dir / "partials" / "transactions_table.html").is_file(), (
         "partials/transactions_table.html missing"
     )

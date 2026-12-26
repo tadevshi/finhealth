@@ -153,6 +153,39 @@ async def test_bank_name_must_be_unique(
 
 
 @pytest.mark.asyncio
+async def test_credit_card_credit_limit_is_optional_numeric(session: AsyncSession) -> None:
+    """``CreditCard.credit_limit`` is nullable and round-trips as Decimal."""
+    bank = Bank(
+        name="santander",
+        display_name="Banco Santander",
+        password_formula="rut_sin_dv",
+    )
+    card_without_limit = CreditCard(
+        bank=bank,
+        card_number_masked="XXXX XXXX XXXX 0951",
+        cardholder="JOHN DOE",
+        currency="CLP",
+    )
+    precise_limit = Decimal("1234567890123456.78")
+    card_with_limit = CreditCard(
+        bank=bank,
+        card_number_masked="XXXX XXXX XXXX 0952",
+        cardholder="JOHN DOE",
+        currency="USD",
+        credit_limit=precise_limit,
+    )
+    session.add_all([bank, card_without_limit, card_with_limit])
+    await session.commit()
+    await session.refresh(card_without_limit)
+    await session.refresh(card_with_limit)
+
+    assert card_without_limit.credit_limit is None
+    assert isinstance(card_with_limit.credit_limit, Decimal)
+    assert str(card_with_limit.credit_limit) == "1234567890123456.78"
+    assert card_with_limit.credit_limit == precise_limit
+
+
+@pytest.mark.asyncio
 async def test_bank_can_be_queried_by_name(session: AsyncSession) -> None:
     """A bank is retrievable by its short name after persistence."""
     session.add(

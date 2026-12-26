@@ -204,24 +204,27 @@ def test_mid_baseline_failure_rolls_back_schema(
 
 
 def test_baseline_and_source_revisions_exist() -> None:
-    """The exact migration lineage is 0001 (destructive) → 0002 → 0003."""
+    """The exact migration lineage is 0001 (destructive) → 0002 → 0003 → 0004."""
     versions = ALEMBIC_DIR / "versions"
     assert sorted(path.name for path in versions.glob("*.py")) == [
         "0001_postgresql_baseline.py",
         "0002_statement_source.py",
         "0003_card_payments_category.py",
+        "0004_card_credit_limit.py",
     ]
 
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_current_head() == "0003_card_payments_category"
+    assert script.get_current_head() == "0004_card_credit_limit"
     baseline = script.get_revision("0001_postgresql_baseline")
     assert baseline.down_revision is None
     source_revision = script.get_revision("0002_statement_source")
     assert source_revision.down_revision == "0001_postgresql_baseline"
     card_payments_revision = script.get_revision("0003_card_payments_category")
     assert card_payments_revision.down_revision == "0002_statement_source"
+    credit_limit_revision = script.get_revision("0004_card_credit_limit")
+    assert credit_limit_revision.down_revision == "0003_card_payments_category"
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +483,7 @@ def test_downgrade_to_baseline_refuses_api_rows(
         try:
             # Refusal leaves the newest schema, the revision stamp and all data intact.
             revision = await connection.fetchval("SELECT version_num FROM alembic_version")
-            assert revision == "0003_card_payments_category"
+            assert revision == "0004_card_credit_limit"
             nullable = await connection.fetchval(
                 "SELECT is_nullable FROM information_schema.columns "
                 "WHERE table_name = 'statements' AND column_name = 'file_path'"
@@ -549,10 +552,10 @@ def test_migration_runner_traverses_versioned_populated_database(
     """The runner must allow forward traversal on a recognized versioned database."""
     host, user, port, password, database = postgres_database
     _seed_populated_baseline(host, user, port, password, database)
-    # A versioned populated database is no longer refused: 0002 and 0003 apply cleanly.
+    # A versioned populated database is no longer refused: 0002, 0003 and 0004 apply cleanly.
     alembic_upgrade(_alembic_config(), "head")
     revision = _revision_of(host, user, port, password, database)
-    assert revision == "0003_card_payments_category"
+    assert revision == "0004_card_credit_limit"
 
 
 def _revision_of(host: str, user: str, port: int, password: str, database: str) -> str:
@@ -577,11 +580,11 @@ def test_head_no_op_and_unknown_revision_failures(
     # At-head upgrade is a no-op (idempotent).
     alembic_upgrade(_alembic_config(), "head")
     revision = _revision_of(host, user, port, password, database)
-    assert revision == "0003_card_payments_category"
+    assert revision == "0004_card_credit_limit"
     with pytest.raises(Exception):  # noqa: B017 - alembic raises various revision errors
         alembic_upgrade(_alembic_config(), "0009_does_not_exist")
     revision = _revision_of(host, user, port, password, database)
-    assert revision == "0003_card_payments_category"
+    assert revision == "0004_card_credit_limit"
 
 
 def test_offline_downgrade_sql_guard_coverage(
@@ -766,3 +769,183 @@ async def assert_thirteen(host: str, user: str, port: int, password: str, databa
     card_payments_rows = [row for row in rows if row["name"] == _CARD_PAYMENTS_NAME]
     assert len(card_payments_rows) == 1
     assert card_payments_rows[0]["id"] == _CARD_PAYMENTS_ID
+
+
+# ---------------------------------------------------------------------------
+# 0004_card_credit_limit: nullable per-card limit column
+# ---------------------------------------------------------------------------
+
+
+_CREDIT_CARD_COLUMNS = {
+    "id",
+    "created_at",
+    "updated_at",
+    "bank_id",
+    "card_number_masked",
+    "cardholder",
+    "currency",
+    "is_active",
+    "credit_limit",
+}
+
+
+def test_fresh_upgrade_to_head_adds_nullable_credit_limit(
+    postgres_database: tuple[str, str, int, str, str],
+) -> None:
+    """A fresh upgrade creates ``credit_limit`` as nullable Numeric(18, 2)."""
+    host, user, port, password, database = postgres_database
+    alembic_upgrade(_alembic_config(), "head")
+
+    async def assert_schema() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            column = await connection.fetchrow(
+                "SELECT data_type, numeric_precision, numeric_scale, is_nullable "
+                "FROM information_schema.columns "
+                "WHERE table_name = 'credit_cards' AND column_name = 'credit_limit'"
+            )
+            assert column is not None
+            assert column["data_type"] == "numeric"
+            assert column["numeric_precision"] == 18
+            assert column["numeric_scale"] == 2
+            assert column["is_nullable"] == "YES"
+            columns = {
+                row["column_name"]
+                for row in await connection.fetch(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'credit_cards'"
+                )
+            }
+            assert columns == _CREDIT_CARD_COLUMNS
+        finally:
+            await connection.close()
+
+    _run(assert_schema())
+
+
+def test_upgrade_0004_preserves_existing_card_rows_with_null_limit(
+    postgres_database: tuple[str, str, int, str, str],
+) -> None:
+    """0003 → 0004 leaves pre-existing cards intact with ``credit_limit`` NULL."""
+    host, user, port, password, database = postgres_database
+    alembic_upgrade(_alembic_config(), "0003_card_payments_category")
+    card_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    async def preseed_card() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            await connection.execute(
+                """
+                INSERT INTO credit_cards (id, created_at, updated_at, bank_id,
+                    card_number_masked, cardholder, currency, is_active)
+                VALUES ($1, now(), now(), '00000000-0000-0000-0000-000000000001',
+                        'XXXX XXXX XXXX 0951', 'JOHN DOE', 'CLP', true)
+                """,
+                card_id,
+            )
+        finally:
+            await connection.close()
+
+    _run(preseed_card())
+    alembic_upgrade(_alembic_config(), "head")
+
+    async def assert_preserved() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            row = await connection.fetchrow(
+                "SELECT card_number_masked, cardholder, currency, is_active, "
+                "credit_limit, bank_id FROM credit_cards WHERE id = $1",
+                card_id,
+            )
+            assert row is not None
+            assert row["card_number_masked"] == "XXXX XXXX XXXX 0951"
+            assert row["cardholder"] == "JOHN DOE"
+            assert row["currency"] == "CLP"
+            assert row["is_active"] is True
+            assert row["bank_id"] == "00000000-0000-0000-0000-000000000001"
+            assert row["credit_limit"] is None
+            columns = {
+                r["column_name"]
+                for r in await connection.fetch(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'credit_cards'"
+                )
+            }
+            assert columns == _CREDIT_CARD_COLUMNS
+        finally:
+            await connection.close()
+
+    _run(assert_preserved())
+
+
+def test_downgrade_0004_drops_credit_limit_and_round_trips(
+    postgres_database: tuple[str, str, int, str, str],
+) -> None:
+    """0004 downgrade drops only ``credit_limit``, keeps rows, and re-upgrades."""
+    host, user, port, password, database = postgres_database
+    alembic_upgrade(_alembic_config(), "head")
+    card_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    async def preseed_card() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            await connection.execute(
+                """
+                INSERT INTO credit_cards (id, created_at, updated_at, bank_id,
+                    card_number_masked, cardholder, currency, is_active, credit_limit)
+                VALUES ($1, now(), now(), '00000000-0000-0000-0000-000000000001',
+                        'XXXX XXXX XXXX 2222', 'ALICE', 'USD', true, 1500000.50)
+                """,
+                card_id,
+            )
+        finally:
+            await connection.close()
+
+    _run(preseed_card())
+    alembic_downgrade(_alembic_config(), "0003_card_payments_category")
+
+    async def assert_downgraded() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            revision = await connection.fetchval("SELECT version_num FROM alembic_version")
+            assert revision == "0003_card_payments_category"
+            columns = {
+                row["column_name"]
+                for row in await connection.fetch(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'credit_cards'"
+                )
+            }
+            assert columns == _CREDIT_CARD_COLUMNS - {"credit_limit"}
+            row = await connection.fetchrow(
+                "SELECT card_number_masked, cardholder, currency, is_active "
+                "FROM credit_cards WHERE id = $1",
+                card_id,
+            )
+            assert row is not None
+            assert row["card_number_masked"] == "XXXX XXXX XXXX 2222"
+            assert row["cardholder"] == "ALICE"
+            assert row["currency"] == "USD"
+            assert row["is_active"] is True
+        finally:
+            await connection.close()
+
+    _run(assert_downgraded())
+    alembic_upgrade(_alembic_config(), "head")
+
+    async def assert_reupgraded() -> None:
+        connection = await _connect(host, user, port, password, database)
+        try:
+            revision = await connection.fetchval("SELECT version_num FROM alembic_version")
+            assert revision == "0004_card_credit_limit"
+            row = await connection.fetchrow(
+                "SELECT cardholder, credit_limit FROM credit_cards WHERE id = $1",
+                card_id,
+            )
+            assert row is not None
+            assert row["cardholder"] == "ALICE"
+            assert row["credit_limit"] is None
+        finally:
+            await connection.close()
+
+    _run(assert_reupgraded())

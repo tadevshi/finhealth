@@ -38,7 +38,7 @@ async def test_dashboard_navigation_and_count_copy_are_chilean_spanish(client: A
     for nav in navs:
         labels = re.findall(r"<a\b[^>]*>(.*?)</a>", nav, re.DOTALL)
         normalized_labels = [re.sub(r"\s+", " ", label).strip() for label in labels]
-        assert normalized_labels == ["Resumen", "Transacciones", "Suscripciones"]
+        assert normalized_labels == ["Resumen", "Transacciones", "Tarjetas", "Suscripciones"]
     assert "Subscriptions" in page
 
 
