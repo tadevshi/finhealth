@@ -236,9 +236,7 @@ class TestCardRoutes:
         assert cvv not in response.text
         assert await _card_count(engine) == 0
 
-        pan_as_last_four = await client.post(
-            CARDS_PATH, json=_payload(bank_id, last_four=full_pan)
-        )
+        pan_as_last_four = await client.post(CARDS_PATH, json=_payload(bank_id, last_four=full_pan))
         assert pan_as_last_four.status_code == 422
         assert full_pan not in pan_as_last_four.text
         assert await _card_count(engine) == 0
@@ -295,9 +293,7 @@ class TestCardRoutes:
 
 
 class TestCardService:
-    async def test_register_and_list_cards_with_bank_loaded(
-        self, engine: AsyncEngine
-    ) -> None:
+    async def test_register_and_list_cards_with_bank_loaded(self, engine: AsyncEngine) -> None:
         """Service registers both currencies atomically and list preloads .bank."""
         from app.schemas.domain import CardRegistration
         from app.services.cards import list_cards, register_cards

@@ -313,9 +313,7 @@ async def test_transactions_page_renders_correct_footer_structure(client: AsyncC
     content_column_start = body.index('<div class="flex-1 flex flex-col min-w-0"')
     main_start = body.index('<main class="flex-1">', content_column_start)
     main_end = body.index("</main>", main_start)
-    footer_start = body.index(
-        '<footer class="w-full shrink-0 border-t border-border">'
-    )
+    footer_start = body.index('<footer class="w-full shrink-0 border-t border-border">')
     footer_end = body.index("</footer>", footer_start)
     content_column_end = body.rfind("</div>", 0, body.index("</body>"))
 
@@ -408,21 +406,19 @@ def test_transactions_date_filters_have_iso_text_and_shared_calendar_dialog() ->
             assert 'type="text"' in tags[0]
             assert f'value="{filters.get(field, "") or ""}"' in tags[0]
             assert 'placeholder="YYYY-MM-DD"' in tags[0]
-            assert 'required' not in tags[0]
+            assert "required" not in tags[0]
             assert f'<label for="{field}"' in body
-            picker_tags = re.findall(
-                rf'<button\b[^>]*\bdata-date-picker="{field}"[^>]*>', body
-            )
+            picker_tags = re.findall(rf'<button\b[^>]*\bdata-date-picker="{field}"[^>]*>', body)
             assert len(picker_tags) == 1
-            assert 'hidden' not in picker_tags[0]
+            assert "hidden" not in picker_tags[0]
             assert f'aria-label="Open calendar for {label}"' in picker_tags[0]
 
-        dialogs = re.findall(r'<dialog\b[^>]*\bdata-date-dialog\b[^>]*>', body)
+        dialogs = re.findall(r"<dialog\b[^>]*\bdata-date-dialog\b[^>]*>", body)
         assert len(dialogs) == 1
         assert 'aria-labelledby="date-picker-title"' in dialogs[0]
         assert "data-date-native" not in body
-        assert 'data-date-grid' in body
-        assert 'data-date-title' in body
+        assert "data-date-grid" in body
+        assert "data-date-title" in body
         assert 'aria-label="Previous month"' in body
         assert 'aria-label="Next month"' in body
         assert 'aria-label="Close calendar"' in body
@@ -781,7 +777,7 @@ async def test_per_row_select_requests_html_response_with_same_options_after_swa
     picker, including one returned by a PATCH swap, therefore has to
     send ``Accept: text/html`` and still render the same options.
     """
-    hx_headers_marker = "hx-headers='{\"Accept\": \"text/html\"}'"
+    hx_headers_marker = 'hx-headers=\'{"Accept": "text/html"}\''
     body = (await client.get(ROWS_PATH)).text
     assert body.count(CATEGORY_SELECT_TESTID) == len(seeded_transactions)
     assert body.count(hx_headers_marker) == len(seeded_transactions)

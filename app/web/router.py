@@ -659,9 +659,7 @@ async def cards_create(
     unsupported_currencies = sorted(
         {code for code in submitted_currencies if code not in {"CLP", "USD"}}
     )
-    selected_currencies = {
-        code for code in submitted_currencies if code in {"CLP", "USD"}
-    }
+    selected_currencies = {code for code in submitted_currencies if code in {"CLP", "USD"}}
     preserved_form: dict[str, Any] = {
         "bank_id": raw_bank_id,
         "cardholder": raw_cardholder,
@@ -676,9 +674,7 @@ async def cards_create(
 
     errors: list[str] = []
     if unsupported_currencies:
-        errors.append(
-            "Selecciona solo monedas CLP o USD; no se registró ninguna tarjeta."
-        )
+        errors.append("Selecciona solo monedas CLP o USD; no se registró ninguna tarjeta.")
     for code, raw_limit in (("CLP", raw_limit_clp), ("USD", raw_limit_usd)):
         if code not in selected_currencies and raw_limit:
             errors.append(
@@ -698,9 +694,7 @@ async def cards_create(
         "CLP": raw_limit_clp or None,
         "USD": raw_limit_usd or None,
     }
-    currencies = {
-        code: limit for code, limit in currencies.items() if code in selected_currencies
-    }
+    currencies = {code: limit for code, limit in currencies.items() if code in selected_currencies}
 
     try:
         payload = CardRegistration.model_validate(
