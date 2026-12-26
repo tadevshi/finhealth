@@ -272,12 +272,18 @@ async def test_index_renders_dashboard_content(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_index_renders_header_and_footer(client: AsyncClient) -> None:
-    """The base layout renders both ``<header>`` and ``<footer>`` elements."""
-    body = (await client.get(INDEX_PATH, follow_redirects=True)).text
+async def test_dashboard_omits_the_shared_footer(client: AsyncClient) -> None:
+    """The root redirects to the dashboard, which overrides the base footer."""
+    dashboard = await client.get(INDEX_PATH, follow_redirects=True)
+    assert dashboard.status_code == 200
+    assert dashboard.url.path == "/dashboard"
+    assert "<header" in dashboard.text and "</header>" in dashboard.text
+    assert "<footer" not in dashboard.text and "</footer>" not in dashboard.text
 
-    assert "<header" in body and "</header>" in body
-    assert "<footer" in body and "</footer>" in body
+    shared = await client.get("/cards")
+    assert shared.status_code == 200
+    assert "<header" in shared.text and "</header>" in shared.text
+    assert "<footer" in shared.text and "</footer>" in shared.text
 
 
 # ---------------------------------------------------------------------------
