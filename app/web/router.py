@@ -843,7 +843,10 @@ async def dashboard_sections(
     range_mode: Annotated[str, Query(description="Dashboard web range mode.")] = "current",
 ) -> HTMLResponse:
     """Render all five dashboard sections from one selection state."""
-    selection = parse_selection(period=period, card_id=card_id, range_mode=range_mode)
+    try:
+        selection = parse_selection(period=period, card_id=card_id, range_mode=range_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid dashboard filters.") from exc
     context = await _dashboard_context(request, session, selection=selection, full_page=False)
     return templates.TemplateResponse(
         request=request,

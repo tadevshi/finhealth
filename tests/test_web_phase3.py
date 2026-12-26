@@ -25,8 +25,6 @@ Test surface
 * **Multi-currency** (1) — both CLP and USD sub-grids
   appear when both are present.
 
-Total: 12 tests.
-
 The dashboard is server-rendered (Tailwind + HTMX + Alpine,
 no JS chart library) so the assertion surface is the raw
 HTML response body. The :class:`app.services.dashboard.DashboardService`
@@ -181,6 +179,26 @@ async def client(
 
     app.dependency_overrides[get_session] = _override_session
     transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+        yield ac
+
+
+@pytest_asyncio.fixture
+async def no_db_client() -> AsyncIterator[AsyncClient]:
+    """Yield the real ASGI app without lifespan or a database connection.
+
+    Used for validation failures that must be rejected before any
+    dashboard query runs.
+    """
+    settings = Settings(
+        POSTGRES_USER="validation",
+        POSTGRES_PASSWORD="validation",
+        POSTGRES_HOST="127.0.0.1",
+        POSTGRES_PORT=1,
+        POSTGRES_DB="validation",
+    )
+    app = create_app(settings)
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
 
@@ -432,6 +450,33 @@ async def test_dashboard_single_htmx_form_refreshes_all_sections(client: AsyncCl
     assert MERCHANTS_TESTID in sections
     assert MONTHLY_TESTID in sections
     assert RECURRING_TESTID in sections
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"period": "bad"},
+        {"period": "2026-07-<script>"},
+        {"period": "2026-07", "card_id": "not-a-uuid-<script>"},
+        {"period": "2026-07", "range_mode": "nonsense-<script>"},
+    ],
+)
+async def test_dashboard_sections_invalid_selection_returns_safe_400(
+    no_db_client: AsyncClient, params: dict[str, str]
+) -> None:
+    response = await no_db_client.get(SECTIONS_PATH, params=params)
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid dashboard filters."}
+    for value in params.values():
+        assert value not in response.text
+
+
+@pytest.mark.asyncio
+async def test_dashboard_sections_missing_period_stays_422(no_db_client: AsyncClient) -> None:
+    """An absent required period keeps FastAPI's 422 validation contract."""
+    response = await no_db_client.get(SECTIONS_PATH)
+    assert response.status_code == 422
 
 
 # ---------------------------------------------------------------------------
