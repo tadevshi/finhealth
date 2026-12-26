@@ -118,9 +118,118 @@ class CreditCardResponse(BaseModel):
     card_number_masked: str
     cardholder: str
     currency: str
+    credit_limit: Decimal | None = Field(
+        default=None,
+        description=(
+            "Optional per-card spending limit in the card's currency; null when "
+            "the user did not set a limit."
+        ),
+    )
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Card registration
+# ---------------------------------------------------------------------------
+
+
+_MAX_CARD_LIMIT: Decimal = Decimal("9999999999999999.99")
+_CARD_CURRENCIES: tuple[str, ...] = ("CLP", "USD")
+
+
+def _parse_card_currency_limit(currency: str, raw_limit: object) -> Decimal | None:
+    """Validate and normalise one optional currency limit.
+
+    ``None`` means the user did not set a limit for that currency. Money
+    values arrive as decimal strings or integers (never floats or bools),
+    must be finite and nonnegative, must fit ``Numeric(18, 2)``, and follow
+    the currency precision rule: CLP limits are whole pesos; USD limits
+    have at most two decimal places.
+    """
+    if raw_limit is None:
+        return None
+    if isinstance(raw_limit, bool | float):
+        raise ValueError("card limits must be decimal strings or integers, not floats")
+    if isinstance(raw_limit, Decimal):
+        value = raw_limit
+    elif isinstance(raw_limit, int):
+        value = Decimal(raw_limit)
+    elif isinstance(raw_limit, str):
+        try:
+            value = Decimal(raw_limit.strip())
+        except InvalidOperation as exc:
+            raise ValueError("card limit must be a valid decimal number") from exc
+    else:
+        raise ValueError("card limit must be a decimal number or null")
+    if not value.is_finite():
+        raise ValueError("card limit must be finite")
+    if value < 0:
+        raise ValueError(f"{currency} limit must be nonnegative")
+    if value > _MAX_CARD_LIMIT:
+        raise ValueError("card limit exceeds Numeric(18, 2) capacity")
+    if currency == "CLP" and value != value.to_integral_value():
+        raise ValueError("CLP limit must be a whole number")
+    if currency == "USD" and value != value.quantize(Decimal("0.01")):
+        raise ValueError("USD limit may have at most 2 decimal places")
+    return value
+
+
+class CardRegistration(BaseModel):
+    """Payload for registering one or two independent cards in one request.
+
+    The client supplies only the last four digits (never the full PAN), the
+    cardholder name, the issuing bank, and a ``currencies`` object with one
+    or both of the keys ``CLP`` and ``USD``. Each key creates its own
+    :class:`app.models.CreditCard` row; ``null`` means that currency's card
+    has no spending limit. Limits are independent per currency and not
+    unique across cards.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    bank_id: uuid.UUID = Field(description="UUID of the issuing bank.")
+    cardholder: str = Field(
+        min_length=1,
+        max_length=100,
+        description="Printed cardholder name; must not be blank.",
+    )
+    last_four: str = Field(
+        min_length=4,
+        max_length=4,
+        pattern=r"^[0-9]{4}$",
+        description="Exactly four ASCII digits from the card's last four; leading zeros preserved.",
+    )
+    currencies: dict[str, Decimal | None] = Field(
+        description=(
+            "One or both keys 'CLP' and 'USD'. Values are optional nonnegative "
+            "limits (CLP whole, USD at most 2 decimal places) or null for no limit."
+        ),
+    )
+
+    @field_validator("cardholder")
+    @classmethod
+    def _reject_blank_cardholder(cls, value: str) -> str:
+        """Reject whitespace-only cardholder names without echoing the input."""
+        if not value.strip():
+            raise ValueError("cardholder must not be blank")
+        return value
+
+    @field_validator("currencies", mode="before")
+    @classmethod
+    def _validate_currencies(cls, value: object) -> object:
+        """Require one or both currencies and validate each optional limit."""
+        if not isinstance(value, dict):
+            raise ValueError("currencies must be an object with CLP and/or USD keys")
+        if not value:
+            raise ValueError("currencies must include CLP, USD, or both")
+        parsed: dict[str, Decimal | None] = {}
+        for currency, raw_limit in value.items():
+            if currency not in _CARD_CURRENCIES:
+                raise ValueError("currencies supports only CLP and USD")
+            parsed[currency] = _parse_card_currency_limit(currency, raw_limit)
+        return parsed
 
 
 # ---------------------------------------------------------------------------

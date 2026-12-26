@@ -153,6 +153,7 @@ The server listens on `http://127.0.0.1:8000` by default.
 
 | URL                              | Purpose                                     |
 | -------------------------------- | ------------------------------------------- |
+| `http://127.0.0.1:8000/cards` | Register cards with optional per-currency limits and list them with IDs |
 | `http://127.0.0.1:8000/transactions` | Filterable, paginated transaction list |
 | `http://127.0.0.1:8000/dashboard` | Phase 3 dashboard (KPIs + Tailwind bars + HTMX partials) |
 | `http://127.0.0.1:8000/docs`     | Interactive OpenAPI / Swagger UI            |
@@ -172,6 +173,8 @@ contract.
 | ------ | ------------------------------------- | --------------------------------------------- |
 | GET    | `/api/v1/health`                      | Liveness probe (DB round-trip)                |
 | GET    | `/api/v1/banks`                       | List active banks                             |
+| GET    | `/api/v1/cards`                       | List registered cards                         |
+| POST   | `/api/v1/cards`                       | Register CLP and/or USD cards with limits     |
 | GET    | `/api/v1/statements/{statement_id}`   | Read a single statement (with transactions)   |
 | GET    | `/api/v1/transactions`                | List transactions with filters                |
 | POST   | `/api/v1/transactions`                | Create one JSON transaction linked to an existing or new statement |
@@ -188,6 +191,43 @@ contract.
 | GET    | `/api/v1/dashboard/merchants`         | Phase 3 top-N merchants for a month           |
 | GET    | `/api/v1/dashboard/monthly`           | Phase 3 monthly time series for the bar chart |
 | GET    | `/api/v1/dashboard/recurring`         | Phase 3 active recurring rules with an in-band occurrence |
+
+#### Card registration
+
+`POST /api/v1/cards` registers one card per requested currency, using only the
+last four digits. Choosing both `CLP` and `USD` creates two independent cards
+with separate IDs and optional limits; `GET /api/v1/cards` lists every card
+with its ID for later transaction entry. The web `/cards` page uses the same
+service.
+
+```json
+{
+  "bank_id": "11111111-1111-4111-8111-111111111111",
+  "cardholder": "ANA PEREZ",
+  "last_four": "0123",
+  "currencies": {
+    "CLP": 1000000,
+    "USD": null
+  }
+}
+```
+
+The endpoint always returns an array (one item per created currency, in `CLP`
+then `USD` order) with `id`, `bank_id`, `card_number_masked`, `cardholder`,
+`currency`, `credit_limit`, and `is_active`. The stored mask preserves leading
+zeros, e.g. `XXXX XXXX XXXX 0123`. No full PAN or CVV is ever accepted or
+stored; extra fields are rejected. Cards are not unique by last four, so
+separate registrations may share the same last four digits.
+
+| Field | Rule |
+| --- | --- |
+| `bank_id` | UUID of an existing active bank. Unknown or inactive banks return `404` and persist nothing. |
+| `cardholder` | Required, 1-100 characters, not blank (whitespace-only rejected). |
+| `last_four` | Required string of exactly four ASCII digits (`0123`); leading zeros preserved. |
+| `currencies` | Required object containing one or both keys `CLP` and `USD`; empty objects and other currencies return `422`. |
+| `currencies.CLP` | `null` (no limit) or a nonnegative whole-peso limit; fractional values return `422`. |
+| `currencies.USD` | `null` (no limit) or a nonnegative limit with at most two decimal places; floats/booleans and extra decimal places return `422`. |
+| Request body | Decimal limits use integers or decimal strings; invalid combinations return `422` before any rows persist. Rejected input values are not echoed back. |
 
 ### JSON ingestion workflow
 
