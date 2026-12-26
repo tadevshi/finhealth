@@ -33,9 +33,8 @@ class Transaction(UUIDMixin, TimestampMixin, Base):
     """A single line-item extracted from a :class:`Statement`.
 
     ``amount`` is signed: positive for charges, negative for payments
-    or refunds (or whichever convention the LLM extraction produces
-    — the ingestion layer is responsible for normalising signs in
-    reporting queries).
+    or refunds (or whichever convention the upstream JSON payload uses
+    — reporting queries normalize signs).
 
     Attributes
     ----------
@@ -55,20 +54,20 @@ class Transaction(UUIDMixin, TimestampMixin, Base):
         ISO-4217 code (``"CLP"``, ``"USD"``). Carried per-row because
         some users hold cards in different currencies.
     category:
-        Optional manual category. ``None`` until the user tags the
-        row; the LLM never assigns categories.
+        Optional category label. ``None`` until supplied by the
+        JSON creation payload, a PATCH, or a historical import.
     category_id:
         Optional FK to :class:`app.models.category.Category`. Set
-        by the ingestion layer when the LLM-emitted ``category``
-        string resolves to one of the seeded closed-set names.
+        by JSON transaction creation (or a historical import) when
+        the category resolves to one of the seeded closed-set names.
         ``NULL`` for rows tagged with an off-set label (e.g. a
         free-form string from a PATCH) or untagged rows. Backed
         by a B-tree index for ``WHERE category_id = ?`` filters.
     low_confidence:
         ``True`` when the row's category is uncertain: a miss
         against the seeded closed set, a free-form string from
-        the legacy PATCH, or a row the LLM could not tag at all.
-        Always ``False`` for rows tagged with a known
+        the legacy PATCH, or historical rows that could not be
+        tagged. Always ``False`` for rows tagged with a known
         :class:`Category`.
         The same Boolean is reused as the unified
         "I can't confidently tag this row" signal for both the
@@ -79,14 +78,14 @@ class Transaction(UUIDMixin, TimestampMixin, Base):
         resolved cleanly.
     merchant_id:
         Optional FK to :class:`app.models.merchant.Merchant`.
-        Set by the ingestion layer when the
+        Set by JSON transaction creation when the
         :mod:`app.services.merchants` normalizer resolves the
         bank description to a canonical merchant (auto-created
         on miss, looked up on hit). ``NULL`` for rows the
         normalizer did not bind to any merchant (defensive —
         every row is supposed to resolve, but the FK is
         nullable so a transient failure in the normalizer does
-        not block ingestion).
+        not block creation).
     installment_number, installment_total, installment_value:
         Installment plan data. ``None`` when the charge is a one-off.
         When set, ``1 <= installment_number <= installment_total``.
@@ -101,8 +100,8 @@ class Transaction(UUIDMixin, TimestampMixin, Base):
         one-off charges and for rows the detector has not yet
         processed.
     raw_json:
-        Verbatim LLM extraction output for this row. Preserved so we
-        can re-derive the row if the parser changes — debugging gold.
+        Legacy verbatim extraction output for this row. Preserved so
+        historical rows can be re-derived — debugging gold.
     statement:
         Many-to-one relationship to :class:`Statement`.
     """

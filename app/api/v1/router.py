@@ -18,8 +18,8 @@ Endpoint modules
   binding (Phase 2, PR #4).
 * :mod:`app.api.v1.recurring` — recurring-rule list and
   activation toggle (Phase 2, PR #5).
-* :mod:`app.api.v1.statements` — statement upload and lookup
-  (Phase 1, WU 4).
+* :mod:`app.api.v1.statements` — statement lookup (Phase 1, WU 4;
+  upload removed with JSON-only ingestion).
 * :mod:`app.api.v1.transactions` — transaction listing and
   category editing (Phase 1, WU 4).
 """

@@ -38,7 +38,7 @@ async def test_dashboard_navigation_and_count_copy_are_chilean_spanish(client: A
     for nav in navs:
         labels = re.findall(r"<a\b[^>]*>(.*?)</a>", nav, re.DOTALL)
         normalized_labels = [re.sub(r"\s+", " ", label).strip() for label in labels]
-        assert normalized_labels[:3] == ["Resumen", "Transacciones", "Cargar cartola"]
+        assert normalized_labels == ["Resumen", "Transacciones", "Suscripciones"]
     assert "Subscriptions" in page
 
 
@@ -207,15 +207,6 @@ async def test_theme_toggle_names_are_stable_localized_and_aria_pressed(
     assert transactions_toggle.group(1).strip() == "Dark mode"
     assert "aria-pressed" in transactions_toggle.group(0)
     assert "Modo oscuro" not in transactions_toggle.group(0)
-
-    upload = (await client.get("/upload")).text
-    upload_toggle = re.search(
-        r'<button[^>]*data-testid="dark-mode-toggle"[^>]*>(.*?)</button>', upload, re.DOTALL
-    )
-    assert upload_toggle is not None
-    assert upload_toggle.group(1).strip() == "Dark mode"
-    assert "aria-pressed" in upload_toggle.group(0)
-    assert "Modo oscuro" not in upload_toggle.group(0)
 
 
 # C5 — empty numeric filters retain a visible light-theme boundary.

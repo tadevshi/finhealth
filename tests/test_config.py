@@ -39,10 +39,35 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.POSTGRES_HOST == "postgres"
     assert settings.POSTGRES_PORT == 5432
     assert settings.CORS_ORIGINS == ["http://localhost:8000"]
-    # LLM defaults: OpenCode Zen with a free model — no API key required to start.
-    assert settings.LLM_PROVIDER == "opencode_zen"
-    assert settings.LLM_API_ENDPOINT == "https://opencode.ai/zen/v1"
-    assert settings.LLM_MODEL == "deepseek-v4-flash-free"
+
+
+def test_removed_model_and_pdf_settings_are_not_configurable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Model credentials and PDF upload settings are gone from the config surface."""
+    for name, value in POSTGRES_ENV.items():
+        monkeypatch.setenv(name, value)
+    removed_fields = {
+        "LLM_PROVIDER",
+        "LLM_API_ENDPOINT",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "LLM_TIMEOUT",
+        "LLM_MAX_RETRIES",
+        "LLM_MAX_INPUT_CHARS",
+        "LLM_CHUNK_OVERLAP_CHARS",
+        "LLM_MERCHANT_NORMALIZATION_ENABLED",
+        "PDF_UPLOAD_DIR",
+        "MAX_FILE_SIZE_MB",
+    }
+    assert removed_fields.isdisjoint(Settings.model_fields)
+
+    for name in removed_fields:
+        monkeypatch.setenv(name, "legacy-value")
+    settings = Settings(_env_file=None)
+
+    for name in removed_fields:
+        assert not hasattr(settings, name)
 
 
 def test_default_postgres_topology(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,8 +95,6 @@ def test_settings_env_override(
     monkeypatch.setenv("POSTGRES_PORT", "55432")
     monkeypatch.setenv("POSTGRES_DB", "custom-db")
     monkeypatch.setenv("CORS_ORIGINS", '["https://example.com","https://api.example.com"]')
-    monkeypatch.setenv("LLM_PROVIDER", "ollama")
-    monkeypatch.setenv("LLM_API_ENDPOINT", "http://test-llm:11434")
 
     settings = Settings(_env_file=None)
 
@@ -87,8 +110,6 @@ def test_settings_env_override(
         "https://example.com",
         "https://api.example.com",
     ]
-    assert settings.LLM_PROVIDER == "ollama"
-    assert settings.LLM_API_ENDPOINT == "http://test-llm:11434"
 
 
 def test_get_settings_is_cached() -> None:

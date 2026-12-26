@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Phase 1 ingests every line-item in a bank statement, and Phase 2 enriches each row with a closed-set category, a normalized merchant, and a recurring-charge rule. But the user still has to scroll transactions by hand to answer "where did my money go?". `phase3-dashboard` adds a server-rendered, zero-JS-chart-library dashboard that aggregates the existing `Transaction` rows into KPIs, category / merchant / monthly breakdowns, and a recurring-charges list, exposed through five JSON endpoints and a single `GET /dashboard` page. The capability is purely additive: **0 migrations**, ~1500 LOC across three chained PRs (service, API, UI), no schema changes, and the only cross-capability dependency is reusing the existing `RecurringRuleResponse` shape from Phase 2 PR #5. Every aggregation returns per-currency sub-rollups (CLP and USD shown side-by-side, no FX conversion because the app has no rate table), every endpoint accepts a `card_id` filter that defaults to a sentinel `"all"`, and the time series for the bar chart accepts a `range` window in months (3, 6, 12, or 0 for all-time). The dashboard page renders with HTMX partials and Tailwind bar tiles (no Chart.js, ApexCharts, or Plotly).
+JSON ingestion records every line-item in a statement, and Phase 2 enriches each row with a closed-set category, a normalized merchant, and a recurring-charge rule. But the user still has to scroll transactions by hand to answer "where did my money go?". `phase3-dashboard` adds a server-rendered, zero-JS-chart-library dashboard that aggregates the existing `Transaction` rows into KPIs, category / merchant / monthly breakdowns, and a recurring-charges list, exposed through five JSON endpoints and a single `GET /dashboard` page. The capability is purely additive: **0 migrations**, ~1500 LOC across three chained PRs (service, API, UI), no schema changes, and the only cross-capability dependency is reusing the existing `RecurringRuleResponse` shape from Phase 2 PR #5. Every aggregation returns per-currency sub-rollups (CLP and USD shown side-by-side, no FX conversion because the app has no rate table), every endpoint accepts a `card_id` filter that defaults to a sentinel `"all"`, and the time series for the bar chart accepts a `range` window in months (3, 6, 12, or 0 for all-time). The dashboard page renders with HTMX partials and Tailwind bar tiles (no Chart.js, ApexCharts, or Plotly).
 
 ## ADDED Requirements
 
@@ -523,7 +523,7 @@ While no anomaly detector is configured, the dashboard MUST NOT reserve a promin
 
 ### Requirement: Desktop Shell Navigation
 
-The sidebar MUST expose only valid route destinations: `/dashboard` (active here), `/transactions`, `/upload`. The active destination MUST be visually indicated. The sidebar MUST NOT link to `/recurring`, `/settings`, `/anomaly`, or any non-existent route.
+The sidebar MUST expose only valid route destinations: `/dashboard` (active here), `/transactions`. The active destination MUST be visually indicated. The sidebar MUST NOT link to `/upload`, `/recurring`, `/settings`, `/anomaly`, or any non-existent route.
 
 #### Scenario: Sidebar links resolve to real routes
 

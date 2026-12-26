@@ -54,7 +54,7 @@ class BankCreate(BaseModel):
     password_formula: str = Field(
         min_length=1,
         max_length=50,
-        description="Token describing how the bank encrypts statement PDFs.",
+        description="Historical token describing how the bank encrypted statement PDFs.",
     )
     is_active: bool = Field(
         default=True,
@@ -104,7 +104,7 @@ class CreditCardCreate(BaseModel):
     )
     is_active: bool = Field(
         default=True,
-        description="Whether the card accepts new uploads.",
+        description="Whether the card is active for new statements.",
     )
 
 
@@ -140,7 +140,7 @@ class StatementCreate(BaseModel):
     file_path: str = Field(
         min_length=1,
         max_length=512,
-        description="Path to the stored PDF, relative to PDF_UPLOAD_DIR.",
+        description="Path to the stored PDF for a historical PDF-backed statement.",
     )
     file_hash: str = Field(
         min_length=64,
@@ -169,20 +169,22 @@ class StatementResponse(BaseModel):
     statement_date: date_typ
     source: StatementSource = Field(
         description=(
-            "How the statement was created: ``pdf`` (upload/ingestion) or "
-            "``api`` (transaction creation). Statement-level creation "
-            "provenance, not per-transaction origin."
+            "How the statement was created: ``pdf`` (legacy PDF ingestion, "
+            "retained for historical rows) or ``api`` (JSON transaction "
+            "creation). Statement-level creation provenance, not "
+            "per-transaction origin."
         ),
     )
     file_path: str | None = Field(
         description=(
-            "Path to the stored PDF relative to PDF_UPLOAD_DIR; null for "
-            "file-free API-created statements."
+            "Path to the stored PDF for a historical PDF-backed statement; "
+            "null for file-free API-created statements."
         ),
     )
     file_hash: str | None = Field(
         description=(
-            "SHA-256 of the stored PDF contents; null for file-free API-created statements."
+            "SHA-256 of the historical stored PDF contents; null for file-free "
+            "API-created statements."
         ),
     )
     status: StatementStatus
@@ -300,7 +302,10 @@ class TransactionCreate(BaseModel):
     )
     raw_json: dict[str, object] | list[object] | None = Field(
         default=None,
-        description="Verbatim LLM extraction output. Preserved for re-derivation.",
+        description=(
+            "Legacy verbatim extraction output. Preserved for historical rows "
+            "and re-derivation."
+        ),
     )
 
     @field_validator("amount", "installment_value", mode="before")

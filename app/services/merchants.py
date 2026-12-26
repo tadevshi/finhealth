@@ -8,8 +8,8 @@ Without a canonical merchant entity the user cannot answer
 This module turns those descriptions into a :class:`Merchant`
 identity, with an alias table for repeat lookups.
 
-Three layers
-------------
+Two layers
+----------
 
 1. :data:`KNOWN_MERCHANT_PATTERNS` — a hardcoded dict mapping
    the *normalised* text of 12 well-known Chilean merchants to a
@@ -24,12 +24,10 @@ Three layers
    ``CIA``, ``SUCURSAL``, ``SUC``, ``COM``) so substrings of
    legitimate words (e.g. ``CINEMARK`` containing ``CIN``) are
    not over-stripped.
-3. :class:`MerchantNormalizer` — orchestrates the alias-table
-   hit-or-create flow plus the opt-in LLM helper. The service
-   is split into two methods (``resolve_merchant`` and
-   ``resolve_merchant_with_llm``) so the v1 deployment can ship
-   with ``LLM_MERCHANT_NORMALIZATION_ENABLED=False`` and the
-   helper stays wired in but never invoked.
+3. :class:`MerchantNormalizer` — orchestrates the deterministic
+   alias-table hit-or-create flow. The optional LLM helper was
+   removed with the PDF/LLM ingestion runtime; historical
+   ``source='llm'`` aliases remain readable from the database.
 
 Why a module-level constant for ``KNOWN_MERCHANT_PATTERNS``
 -----------------------------------------------------------
@@ -44,7 +42,6 @@ the table.
 
 from __future__ import annotations
 
-import logging
 import re
 import unicodedata
 from typing import TYPE_CHECKING, Final
@@ -57,10 +54,6 @@ from app.models.merchant import Merchant, MerchantAlias, MerchantAliasSource
 
 if TYPE_CHECKING:
     from app.models.category import Category
-    from app.services.llm.protocol import LLMProvider
-    from app.services.llm.schemas import ExtractionResponse
-
-logger = logging.getLogger(__name__)
 
 
 # Insert-scoped uniqueness recovery (deterministic path only): only these
@@ -315,18 +308,14 @@ def normalize(raw: str) -> str:
 
 
 class MerchantNormalizer:
-    """Hit-or-create merchant lookup with opt-in LLM helper.
+    """Deterministic hit-or-create merchant lookup.
 
-    The service is split into two methods so the v1 deployment
-    can ship with ``LLM_MERCHANT_NORMALIZATION_ENABLED=False``
-    and the helper stays wired in but never invoked. The
-    deterministic :meth:`resolve_merchant` covers the common
-    case (~80% per architecture pick C); the LLM helper is
-    called only on a deterministic miss and only when the flag
-    is on.
+    The optional LLM helper was removed with the PDF/LLM ingestion
+    runtime; :meth:`resolve_merchant` is the complete production
+    path shared by JSON transaction creation and historical read flows.
 
     The class is intentionally stateless (no ``__init__``
-    parameters) so the ingestion layer can call it as
+    parameters) so callers can invoke it as
     ``MerchantNormalizer().resolve_merchant(...)`` without
     having to thread an instance through. The class form is
     used (rather than free functions) so tests can swap a
@@ -365,20 +354,19 @@ class MerchantNormalizer:
         ----------
         session:
             The :class:`AsyncSession` to use. Must be the same
-            session the ingestion layer is using for the
-            ``Transaction`` inserts — the new merchant row is
-            persisted on the same commit boundary.
+            session that is writing the ``Transaction`` rows —
+            the new merchant row is persisted on the same commit
+            boundary.
         description:
             Raw bank description (e.g. ``"MCDONALDS SUC 12"``).
             Empty / whitespace-only descriptions return
-            ``(None, False)`` so the ingestion layer can
-            stamp ``merchant_id=NULL`` without an error.
+            ``(None, False)`` so the caller can stamp
+            ``merchant_id=NULL`` without an error.
         categories_by_name:
-            ``{category.name.lower(): Category}`` dict. The
-            ingestion layer already builds this for the
-            closed-set category resolution (per design
-            decision #3 — avoids N+1) and reuses it here for
-            the ``default_category_id`` lookup.
+            ``{category.name.lower(): Category}`` dict built by
+            the caller for closed-set category resolution (per
+            design decision #3 — avoids N+1) and reused here
+            for the ``default_category_id`` lookup.
 
         Returns
         -------
@@ -397,11 +385,11 @@ class MerchantNormalizer:
         canonical = normalize(description)
         if not canonical:
             # Defensive: a blank or whitespace-only description
-            # cannot resolve to a merchant. The ingestion
-            # layer stamps ``merchant_id=NULL`` and the
-            # ``low_confidence`` flag is left as-is. The
-            # return shape is consistent with the hit path
-            # so the caller's branch logic is simpler.
+            # cannot resolve to a merchant. The caller stamps
+            # ``merchant_id=NULL`` and the ``low_confidence``
+            # flag is left as-is. The return shape is
+            # consistent with the hit path so the caller's
+            # branch logic is simpler.
             return None, False  # type: ignore[return-value]
 
         # Step 1: alias-table hit. Indexed lookup on the
@@ -419,7 +407,7 @@ class MerchantNormalizer:
 
         # Step 2: miss — auto-create. Look up the default
         # category by *name* from the closed-set dict the
-        # ingestion layer already built.
+        # caller already built.
         default_category: Category | None = None
         category_name = KNOWN_MERCHANT_PATTERNS.get(canonical)
         if category_name is not None:
@@ -479,181 +467,6 @@ class MerchantNormalizer:
             return alias_winner.merchant, False
 
         return merchant, True
-
-    async def resolve_merchant_with_llm(
-        self,
-        session: AsyncSession,
-        description: str,
-        llm_provider: LLMProvider,
-    ) -> tuple[Merchant, bool]:
-        """Opt-in LLM helper for ambiguous merchant descriptions.
-
-        Called only when ``LLM_MERCHANT_NORMALIZATION_ENABLED``
-        is ``True`` *and* the deterministic path
-        (:meth:`resolve_merchant`) produced a miss. The helper
-        uses the existing :class:`LLMProvider` protocol — no
-        new LLM call signature, no prompt change, no schema
-        change. The LLM is asked (in the prompt, which is
-        unchanged) to emit a canonical merchant name for the
-        bank description; the helper extracts that name and
-        treats it as the canonical key.
-
-        The result is cached in ``merchant_aliases`` with
-        ``source='llm'`` and the LLM's confidence score so
-        subsequent uploads of the same description hit the
-        alias table and skip the LLM call entirely (per
-        architecture pick C — first-occurrence-only).
-
-        Parameters
-        ----------
-        session:
-            The :class:`AsyncSession` to use. Same session as
-            :meth:`resolve_merchant`.
-        description:
-            Raw bank description. Empty descriptions return
-            ``(None, False)`` to match the deterministic
-            helper's contract.
-        llm_provider:
-            The :class:`LLMProvider` to use for the LLM
-            call. The provider is passed in so the ingestion
-            layer can reuse the same instance it uses for
-            the per-chunk transaction extraction (no extra
-            client construction).
-
-        Returns
-        -------
-        tuple[Merchant | None, bool]
-            Same shape as :meth:`resolve_merchant`. The
-            ``was_new`` flag is ``True`` when this call
-            auto-created a merchant.
-        """
-        # Local import: avoid pulling the LLM stack at
-        # module load time for callers that only need
-        # :func:`normalize` or :meth:`resolve_merchant`.
-        canonical = normalize(description)
-        if not canonical:
-            return None, False  # type: ignore[return-value]
-
-        # Alias-table hit short-circuit: a previous LLM
-        # call already cached this description. Returning
-        # the existing row is what makes the helper
-        # "first-occurrence-only" — subsequent uploads
-        # of the same description skip the LLM entirely.
-        alias_result = await session.execute(
-            select(MerchantAlias).where(MerchantAlias.normalized == canonical)
-        )
-        existing_alias = alias_result.scalar_one_or_none()
-        if existing_alias is not None:
-            return existing_alias.merchant, False
-
-        # Ask the LLM to canonicalise the description.
-        # The prompt is unchanged from the per-chunk
-        # transaction extraction — the LLM is told the
-        # bank description and asked to emit a canonical
-        # merchant name in its ``notes`` field. We treat
-        # the response as a single-row extraction and
-        # read the canonical name from the first
-        # transaction's ``description`` field, fallback
-        # to ``notes`` if the model returned an empty
-        # transactions list.
-        #
-        # The LLM call is wrapped in a generic try block
-        # because the helper is opt-in: a transient LLM
-        # failure must not abort the ingestion. The
-        # fallback is the auto-create path with no
-        # confidence score (source='llm', confidence=NULL
-        # — the row is still cached so a future
-        # first-occurrence call would re-attempt).
-        try:
-            response: ExtractionResponse = await llm_provider.extract_transactions(
-                description, "NACIONAL"
-            )
-            llm_canonical = _extract_canonical_from_llm(response, description)
-            confidence = float(response.confidence)
-        except Exception as exc:  # pragma: no cover - opt-in defensive path
-            logger.warning(
-                "LLM merchant normalisation failed for %r: %s. "
-                "Falling back to deterministic auto-create.",
-                description,
-                exc,
-            )
-            llm_canonical = canonical
-            confidence = 0.0
-
-        llm_canonical_normalized = normalize(llm_canonical) or canonical
-
-        # Merchant-table hit: a previous LLM call already
-        # classified *some other* description into this
-        # canonical merchant. Bind the new alias to the
-        # existing merchant instead of trying to insert a
-        # duplicate (the ``UNIQUE(merchants.name)`` would
-        # catch the duplicate, but the explicit check is
-        # cleaner than the race-recovery path).
-        merchant_result = await session.execute(
-            select(Merchant).where(Merchant.name == llm_canonical_normalized)
-        )
-        merchant = merchant_result.scalar_one_or_none()
-        was_new = False
-        if merchant is None:
-            merchant = Merchant(
-                name=llm_canonical_normalized,
-                default_category_id=None,
-                is_active=True,
-            )
-            session.add(merchant)
-            await session.flush()
-            was_new = True
-
-        alias = MerchantAlias(
-            merchant_id=merchant.id,
-            alias_text=description,
-            normalized=canonical,
-            source=MerchantAliasSource.LLM,
-            confidence=confidence,
-        )
-        session.add(alias)
-        try:
-            await session.flush()
-        except IntegrityError:
-            await session.rollback()
-            rerun = await session.execute(
-                select(MerchantAlias).where(MerchantAlias.normalized == canonical)
-            )
-            winner = rerun.scalar_one_or_none()
-            if winner is not None:
-                return winner.merchant, False
-            raise
-
-        return merchant, was_new
-
-
-def _extract_canonical_from_llm(response: ExtractionResponse, fallback: str) -> str:
-    """Extract a canonical merchant name from an LLM response.
-
-    The LLM is told to emit the bank description in the
-    ``description`` field and to optionally put a canonical
-    merchant name in ``notes``. The helper falls back to the
-    raw description if neither is usable so the auto-create
-    path is always safe.
-
-    The extraction is deliberately tolerant: a non-string
-    field, an empty string, or a string that normalises to
-    the same canonical form as the original all fall back
-    to the input. The intent is to never *lose* information;
-    the worst case is the LLM produces a no-op canonical
-    name and the alias row is created with the same
-    ``normalized`` as a deterministic hit would have.
-    """
-    notes = getattr(response, "notes", None)
-    if isinstance(notes, str) and notes.strip():
-        return notes.strip()
-    transactions = getattr(response, "transactions", None) or []
-    if transactions:
-        first = transactions[0]
-        desc = getattr(first, "description", None)
-        if isinstance(desc, str) and desc.strip():
-            return desc.strip()
-    return fallback
 
 
 __all__ = [

@@ -2,15 +2,15 @@
 
 These tests verify the Phase 0 frontend shell wired in Work Unit 5:
 
-* ``GET /`` returns a server-rendered HTML document.
+* ``GET /`` redirects to ``/dashboard``, which returns a server-rendered HTML document.
 * The base template loads Tailwind (Play CDN), HTMX, and Alpine.js
   from the configured CDNs.
 * Tailwind utility classes are present (proves the script tag is
   rendered and the template is valid).
 * The dark-mode mechanism is in place: a pre-paint script that reads
   ``prefers-color-scheme`` and an Alpine component for the toggle.
-* The app name and welcome content from ``index.html`` are rendered
-  with the value from ``Settings.APP_NAME``.
+* The app name from ``Settings.APP_NAME`` is rendered.
+* The retired ``/upload`` page and its navigation links are gone.
 
 The tests do *not* execute JavaScript — they assert the rendered
 markup. Behavioural dark-mode coverage (e.g. clicking the toggle
@@ -88,8 +88,8 @@ async def app_under_test(test_settings: Settings) -> AsyncIterator[FastAPI]:
 async def test_index_returns_200_html(client: AsyncClient) -> None:
     """``GET /`` responds 200 with ``text/html`` content type.
 
-    Phase 1 changed the root handler to redirect to ``/upload``;
-    ``follow_redirects=True`` follows the 307 to the upload page
+    The root handler redirects to ``/dashboard``;
+    ``follow_redirects=True`` follows the 307 to the dashboard page
     and asserts the destination returns 200 + ``text/html``.
     """
     response = await client.get(INDEX_PATH, follow_redirects=True)
@@ -119,8 +119,7 @@ async def test_index_title_uses_app_name_from_settings(
     """The ``<title>`` reflects ``Settings.APP_NAME`` (defaults to "finhealth")."""
     body = (await client.get(INDEX_PATH, follow_redirects=True)).text
 
-    # The base template's default title is the app name; ``upload.html``
-    # extends it with " &mdash; Upload". Both forms should be present.
+    # The dashboard title extends the app name with the page label.
     assert test_settings.APP_NAME in body
     assert "<title>" in body
     assert "</title>" in body
@@ -264,21 +263,12 @@ async def test_index_renders_dark_mode_toggle_button(client: AsyncClient) -> Non
 
 
 @pytest.mark.asyncio
-async def test_index_renders_welcome_message(client: AsyncClient) -> None:
-    """The upload page contains the Phase 1 welcome content.
-
-    Phase 1 replaced the Phase 0 marketing landing with a
-    functional upload page. The ``/`` URL now 307-redirects
-    to ``/upload``; following the redirect lands on a page
-    that talks about uploading statements rather than
-    ``Welcome to ...`` and ``Phase 3``.
-    """
+async def test_index_renders_dashboard_content(client: AsyncClient) -> None:
+    """Following the root redirect lands on the existing dashboard page."""
     body = (await client.get(INDEX_PATH, follow_redirects=True)).text
 
-    assert "Upload statement" in body
-    # The dashboard placeholder is no longer mentioned, but the
-    # app name still shows up in the header.
-    assert "Phase 1" in body or "PDF" in body
+    assert 'data-testid="dashboard-main"' in body
+    assert "Upload statement" not in body
 
 
 @pytest.mark.asyncio
@@ -334,12 +324,32 @@ async def test_index_html_matches_version_agnostic(
 
 
 @pytest.mark.asyncio
-async def test_root_redirects_to_upload(client: AsyncClient) -> None:
-    """``GET /`` returns 307 with a ``Location`` header pointing at ``/upload``."""
+async def test_root_redirects_to_dashboard(client: AsyncClient) -> None:
+    """``GET /`` returns 307 with a ``Location`` header pointing at ``/dashboard``."""
     response = await client.get(INDEX_PATH, follow_redirects=False)
 
     assert response.status_code == 307
-    assert response.headers["location"] == "/upload"
+    assert response.headers["location"] == "/dashboard"
+
+
+@pytest.mark.asyncio
+async def test_upload_page_is_removed(client: AsyncClient) -> None:
+    """The retired ``/upload`` page is no longer served."""
+    response = await client.get("/upload", follow_redirects=False)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_navigation_has_no_upload_links(client: AsyncClient) -> None:
+    """Shared and dashboard navigation no longer link to the retired upload page."""
+    for path in (INDEX_PATH, "/transactions", "/dashboard"):
+        response = await client.get(path, follow_redirects=True)
+        assert response.status_code == 200
+        body = response.text
+        assert 'href="/upload"' not in body
+        assert "Cargar cartola" not in body
+        assert "Upload statement" not in body
 
 
 # ---------------------------------------------------------------------------
@@ -350,12 +360,11 @@ async def test_root_redirects_to_upload(client: AsyncClient) -> None:
 def test_templates_directory_contains_required_templates() -> None:
     """The template files exist on disk where the router expects them.
 
-    Phase 1 replaced the ``index.html`` placeholder with the
-    ``upload.html`` + ``transactions.html`` + ``partials/`` set.
-    A missing template would surface at import time (the
-    router's ``Jinja2Templates`` initialisation would fail), but
-    a static check makes the failure obvious to a developer
-    reading the file tree.
+    The required base, dashboard, transactions, and partial
+    templates are present. A missing template would surface at
+    import time (the router's ``Jinja2Templates`` initialisation
+    would fail), but a static check makes the failure obvious to
+    a developer reading the file tree.
     """
     # Resolve from this file's location — same convention as the
     # router — so the test does not depend on the working directory.
@@ -363,8 +372,18 @@ def test_templates_directory_contains_required_templates() -> None:
 
     assert templates_dir.is_dir(), f"Templates directory missing: {templates_dir}"
     assert (templates_dir / "base.html").is_file(), "base.html missing"
-    assert (templates_dir / "upload.html").is_file(), "upload.html missing"
+    assert (templates_dir / "dashboard.html").is_file(), "dashboard.html missing"
     assert (templates_dir / "transactions.html").is_file(), "transactions.html missing"
     assert (templates_dir / "partials" / "transactions_table.html").is_file(), (
         "partials/transactions_table.html missing"
     )
+
+
+def test_templates_do_not_link_to_upload() -> None:
+    """Shared templates no longer expose the retired upload entry point."""
+    templates_dir = Path(__file__).resolve().parent.parent / "app" / "web" / "templates"
+
+    for name in ("base.html", "dashboard.html"):
+        source = (templates_dir / name).read_text(encoding="utf-8")
+        assert 'href="/upload"' not in source
+        assert "Cargar cartola" not in source

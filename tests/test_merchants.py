@@ -1,28 +1,26 @@
 """Tests for the merchant foundation (Phase 2, PR #4).
 
 Covers the deterministic normaliser, the alias-table
-hit-or-create flow, the opt-in LLM helper, the API
-endpoints, and the integration with ``_build_transactions``
-(see :mod:`tests.test_ingestion` for the ``_build_transactions``
-tests).
+hit-or-create flow, and the merchant API endpoints. The
+optional LLM helper was removed with the PDF/LLM ingestion
+runtime; the deterministic helper is the complete production
+path and is also shared with JSON transaction creation.
 
-The test surface is split into three layers:
+The test surface is split into layers:
 
-* **Normalisation unit tests** (5) — the pure ``normalize``
-  function with table-driven inputs. The five canonical
-  scenarios from the PR #4 spec (known patterns + the
-  ``\\b`` anchor guard for ``CINEMARK`` vs ``CIA`` +
-  accent/punctuation strip) are covered.
-* **Alias-lookup unit tests** (5) — the
+* **Normalisation unit tests** — the pure ``normalize``
+  function with table-driven inputs. The canonical PR #4
+  scenarios (known patterns, the ``\\b`` anchor guard for
+  ``CINEMARK`` vs ``CIA``, and accent/punctuation stripping)
+  are covered.
+* **Alias-lookup unit tests** — the
   :class:`app.services.merchants.MerchantNormalizer`
   against a real disposable PostgreSQL database (the alias
   lookup, auto-create, race guard, and 404/422 paths).
-* **LLM helper unit tests** (2) — the opt-in path:
-  flag off = 0 LLM calls, flag on = first-occurrence-only
-  with a cache hit on subsequent calls.
+* **API contract tests** — list and user-alias endpoints.
 
-Every test uses a fresh disposable PostgreSQL database (via the
-``engine`` fixture from :mod:`tests.conftest`) and the
+Every database test uses a fresh disposable PostgreSQL database
+(via the ``engine`` fixture from :mod:`tests.conftest`) and the
 ORM schema is created via ``Base.metadata.create_all`` so
 the test surface matches what the production app sees at
 startup. The 12 categories are seeded by the
@@ -53,7 +51,6 @@ from app.models import (
     StatementStatus,
 )
 from app.models.merchant import MerchantAliasSource
-from app.services.llm.schemas import ExtractionResponse, StatementMetadata
 from app.services.merchants import (
     KNOWN_MERCHANT_PATTERNS,
     MerchantNormalizer,
@@ -109,8 +106,8 @@ async def session_with_categories(engine: AsyncEngine) -> AsyncIterator[AsyncSes
 async def categories_by_name(session_with_categories: AsyncSession) -> dict[str, Category]:
     """Yield a ``{name.lower(): Category}`` dict built from the session.
 
-    Mirrors the cache the ingestion layer builds at the start of
-    :meth:`app.services.ingestion.IngestionService._build_transactions`.
+    Mirrors the cache the JSON transaction-creation service builds for
+    deterministic merchant resolution.
     """
     result = await session_with_categories.execute(select(Category))
     return {category.name.lower(): category for category in result.scalars()}
@@ -252,7 +249,7 @@ class TestResolveMerchant:
     ``normalize`` -> alias-table lookup -> auto-create on miss
     -> ``MerchantAlias`` row insert. The fixture gives a
     seeded categories cache so the ``default_category_id``
-    lookup works the way the production ingestion layer
+    lookup works the way the JSON transaction-creation service
     uses it.
     """
 
@@ -262,7 +259,7 @@ class TestResolveMerchant:
         session_with_categories: AsyncSession,
         categories_by_name: dict[str, Category],
     ) -> None:
-        """First upload of ``"MCDONALDS SUC 12"`` auto-creates a ``Merchant`` and an alias.
+        """First ``"MCDONALDS SUC 12"`` lookup auto-creates a ``Merchant`` and an alias.
 
         The alias table is empty, so the deterministic path
         auto-creates the MCDONALDS ``Merchant`` (with
@@ -300,11 +297,11 @@ class TestResolveMerchant:
         session_with_categories: AsyncSession,
         categories_by_name: dict[str, Category],
     ) -> None:
-        """A second upload with a different branch hits the alias table.
+        """A second lookup with a different branch hits the alias table.
 
-        The first upload created the MCDONALDS ``Merchant``
+        The first lookup created the MCDONALDS ``Merchant``
         + alias on ``normalized="mcdonalds"``. A second
-        upload with a different branch identifier
+        lookup with a different branch identifier
         (``"MCDONALDS SUC 13"``) normalises to the same
         canonical key, hits the alias table, and binds to
         the *same* merchant — no new row is created.
@@ -518,293 +515,19 @@ class TestResolveMerchant:
 
 
 # ---------------------------------------------------------------------------
-# LLM helper — opt-in path (2 from the spec)
+# Optional LLM helper removal
 # ---------------------------------------------------------------------------
 
 
-class _CountingLLMClient:
-    """Minimal :class:`LLMProvider` that records every call and returns a canned response.
+class TestOptionalLLMHelperRemoved:
+    """The opt-in LLM merchant helper is no longer part of the runtime."""
 
-    The test suite uses the counting client to assert the
-    *first-occurrence-only* contract of
-    :meth:`MerchantNormalizer.resolve_merchant_with_llm`:
-    the LLM is called at most once per unique normalized
-    text per call, and subsequent calls hit the alias
-    table.
-    """
+    def test_llm_helper_is_not_exposed(self) -> None:
+        """MerchantNormalizer only exposes the deterministic resolver."""
+        from app.services import merchants as merchant_service
 
-    def __init__(self, response: ExtractionResponse) -> None:
-        self.response = response
-        self.calls: list[tuple[str, str]] = []
-
-    async def extract_transactions(self, text: str, variant: str) -> ExtractionResponse:
-        """Record the call and return the canned response."""
-        self.calls.append((text, variant))
-        return self.response
-
-
-class TestLLMHelper:
-    """The opt-in LLM helper is bounded by the alias-table cache.
-
-    When ``LLM_MERCHANT_NORMALIZATION_ENABLED=False`` the
-    helper is a no-op (zero extra LLM cost). When the flag
-    is on, the helper is called *first-occurrence-only*: the
-    alias table is the cache, so a second call for the same
-    canonical text skips the LLM entirely.
-    """
-
-    @pytest.mark.asyncio
-    async def test_llm_helper_flag_off_no_calls(
-        self,
-        session_with_categories: AsyncSession,
-        categories_by_name: dict[str, Category],
-    ) -> None:
-        """Flag off: the helper is never invoked, even on a deterministic miss.
-
-        The ``LLM_MERCHANT_NORMALIZATION_ENABLED`` flag
-        defaults to ``False``. The
-        :func:`app.services.ingestion._build_transactions`
-        integration path checks the flag and routes to
-        :meth:`MerchantNormalizer.resolve_merchant`
-        (deterministic) instead of
-        :meth:`MerchantNormalizer.resolve_merchant_with_llm`.
-        The test asserts the deterministic path is taken
-        by checking that no LLM client is needed.
-        """
-        # The session has no merchants yet. Without the
-        # LLM helper, the deterministic path auto-creates
-        # the merchant. No client is constructed, so the
-        # only assertion is that ``resolve_merchant``
-        # succeeds and the alias is created with
-        # ``source='auto'`` (not ``source='llm'``).
-        service = MerchantNormalizer()
-        merchant, was_new = await service.resolve_merchant(
-            session_with_categories,
-            "TIENDA ONLINE XYZ",  # not in KNOWN_MERCHANT_PATTERNS
-            categories_by_name,
-        )
-        await session_with_categories.commit()
-
-        assert was_new is True
-        assert merchant is not None
-        assert merchant.default_category_id is None  # unknown pattern
-
-        alias_result = await session_with_categories.execute(
-            select(MerchantAlias).where(MerchantAlias.merchant_id == merchant.id)
-        )
-        alias = alias_result.scalar_one()
-        assert alias.source == MerchantAliasSource.AUTO
-        assert alias.confidence is None
-
-    @pytest.mark.asyncio
-    async def test_llm_helper_flag_on_first_occurrence_only(
-        self,
-        session_with_categories: AsyncSession,
-        categories_by_name: dict[str, Category],
-    ) -> None:
-        """Flag on: the LLM is called once per unique text, cached on the second call.
-
-        The :class:`_CountingLLMClient` records every call.
-        The first call to
-        :meth:`MerchantNormalizer.resolve_merchant_with_llm`
-        with ``"AMBIGUOUS MERCHANT 1"`` invokes the LLM and
-        caches the result. The second call with the same
-        description hits the alias table and skips the LLM
-        entirely. A third call with a *different*
-        description invokes the LLM again (the first
-        occurrence for the new canonical).
-        """
-        canned = ExtractionResponse(
-            transactions=[],
-            metadata=StatementMetadata(
-                card_number_masked="",
-                cardholder="",
-                currency="CLP",
-                period_start="",
-                period_end="",
-                statement_date="",
-            ),
-            confidence=0.85,
-            notes="AMBIGUOUS MERCHANT",
-        )
-        client = _CountingLLMClient(canned)
-        service = MerchantNormalizer()
-
-        # First call: LLM is invoked once.
-        first, first_was_new = await service.resolve_merchant_with_llm(
-            session_with_categories, "AMBIGUOUS VENDOR ONE", client
-        )
-        await session_with_categories.commit()
-        assert first_was_new is True
-        assert first is not None
-        # The LLM emitted ``"AMBIGUOUS MERCHANT"`` as the
-        # canonical name; the normaliser lowercases it
-        # but preserves the inter-word space.
-        assert first.name == "ambiguous merchant"
-        assert len(client.calls) == 1
-
-        # Second call with the same description: alias-table
-        # hit, LLM is *not* invoked.
-        second, second_was_new = await service.resolve_merchant_with_llm(
-            session_with_categories, "AMBIGUOUS VENDOR ONE", client
-        )
-        await session_with_categories.commit()
-        assert second_was_new is False
-        assert second.id == first.id
-        assert len(client.calls) == 1  # unchanged — the alias cache absorbed the hit
-
-        # Third call with a *different* description (a
-        # different canonical key): the LLM is invoked
-        # once for the new description, but the
-        # returned canonical name happens to match
-        # the first call's merchant. The new alias is
-        # bound to the *existing* merchant (not a new
-        # one), so ``was_new`` is ``False`` and the
-        # merchant count stays at 1.
-        third, third_was_new = await service.resolve_merchant_with_llm(
-            session_with_categories, "DIFFERENT VENDOR TWO", client
-        )
-        await session_with_categories.commit()
-        assert third_was_new is False  # merchant was reused
-        assert third.id == first.id
-        assert len(client.calls) == 2  # LLM was still called for the new description
-
-        # The new alias is stamped with source='llm' and
-        # the canned confidence score. There are now two
-        # LLM-stamped aliases bound to the same merchant
-        # (one from the first call, one from the third) —
-        # we pick the one created in the third call by
-        # filtering on the verbatim ``alias_text``.
-        alias_result = await session_with_categories.execute(
-            select(MerchantAlias).where(
-                MerchantAlias.merchant_id == third.id,
-                MerchantAlias.alias_text == "DIFFERENT VENDOR TWO",
-            )
-        )
-        third_alias = alias_result.scalar_one()
-        assert third_alias.source == MerchantAliasSource.LLM
-        assert third_alias.confidence == 0.85
-        assert third_alias.alias_text == "DIFFERENT VENDOR TWO"
-
-    @pytest.mark.asyncio
-    async def test_llm_helper_empty_description(
-        self,
-        session_with_categories: AsyncSession,
-    ) -> None:
-        """A blank description short-circuits the LLM helper.
-
-        The helper's contract mirrors the deterministic
-        path: a blank description cannot resolve to a
-        merchant, so the LLM is never invoked and the
-        helper returns ``(None, False)``.
-        """
-        from app.services.llm.schemas import (
-            ExtractionResponse,
-            StatementMetadata,
-        )
-
-        canned = ExtractionResponse(
-            transactions=[],
-            metadata=StatementMetadata(
-                card_number_masked="",
-                cardholder="",
-                currency="CLP",
-                period_start="",
-                period_end="",
-                statement_date="",
-            ),
-            confidence=0.5,
-            notes="ignored",
-        )
-        client = _CountingLLMClient(canned)
-        service = MerchantNormalizer()
-
-        merchant, was_new = await service.resolve_merchant_with_llm(
-            session_with_categories, "   ", client
-        )
-        assert merchant is None
-        assert was_new is False
-        assert len(client.calls) == 0  # LLM was not called
-
-    def test_extract_canonical_from_llm_notes(self) -> None:
-        """``_extract_canonical_from_llm`` prefers ``notes`` when set."""
-        from app.services.llm.schemas import (
-            ExtractionResponse,
-            StatementMetadata,
-        )
-        from app.services.merchants import _extract_canonical_from_llm
-
-        response = ExtractionResponse(
-            transactions=[],
-            metadata=StatementMetadata(
-                card_number_masked="",
-                cardholder="",
-                currency="CLP",
-                period_start="",
-                period_end="",
-                statement_date="",
-            ),
-            confidence=0.5,
-            notes="  CANONICAL NAME  ",
-        )
-        result = _extract_canonical_from_llm(response, "fallback")
-        assert result == "CANONICAL NAME"
-
-    def test_extract_canonical_from_llm_first_transaction(self) -> None:
-        """``_extract_canonical_from_llm`` falls back to the first transaction's description."""
-        from app.services.llm.schemas import (
-            ExtractionResponse,
-            StatementMetadata,
-            TransactionExtraction,
-        )
-        from app.services.merchants import _extract_canonical_from_llm
-
-        response = ExtractionResponse(
-            transactions=[
-                TransactionExtraction(
-                    date="15/05/25",
-                    description="FIRST_TXN_CANONICAL",
-                    amount="$ 1.000",
-                    currency="CLP",
-                ),
-            ],
-            metadata=StatementMetadata(
-                card_number_masked="",
-                cardholder="",
-                currency="CLP",
-                period_start="",
-                period_end="",
-                statement_date="",
-            ),
-            confidence=0.5,
-            notes="",
-        )
-        result = _extract_canonical_from_llm(response, "fallback")
-        assert result == "FIRST_TXN_CANONICAL"
-
-    def test_extract_canonical_from_llm_fallback(self) -> None:
-        """``_extract_canonical_from_llm`` returns the raw description when nothing usable exists."""
-        from app.services.llm.schemas import (
-            ExtractionResponse,
-            StatementMetadata,
-        )
-        from app.services.merchants import _extract_canonical_from_llm
-
-        response = ExtractionResponse(
-            transactions=[],
-            metadata=StatementMetadata(
-                card_number_masked="",
-                cardholder="",
-                currency="CLP",
-                period_start="",
-                period_end="",
-                statement_date="",
-            ),
-            confidence=0.5,
-            notes="",
-        )
-        result = _extract_canonical_from_llm(response, "raw description")
-        assert result == "raw description"
+        assert not hasattr(MerchantNormalizer, "resolve_merchant_with_llm")
+        assert not hasattr(merchant_service, "_extract_canonical_from_llm")
 
 
 # ---------------------------------------------------------------------------

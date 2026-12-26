@@ -60,7 +60,7 @@ router: APIRouter = APIRouter(prefix="/merchants", tags=["merchants"])
         status.HTTP_200_OK: {
             "description": (
                 "A list of merchants ordered by ``name`` ascending. "
-                "May be empty before the first upload."
+                "May be empty before the first transaction creation."
             ),
             "model": list[MerchantResponse],
         },

@@ -2,39 +2,32 @@
 
 ## Purpose
 
-Finhealth detects every line-item in a bank statement, but the user still has to scan rows by hand to spot subscriptions, utility bills, and other repeat charges. This capability introduces a deterministic, statistical recurring-transaction detector that runs at the end of every successful ingest and exposes two endpoints for the user to review and override detected rules. The detector groups transactions on the same `credit_card_id` from the last 90 days by `(merchant_id, currency)`, requires ≥3 occurrences within ±15% of the median amount, classifies the cadence by the median interval between consecutive postings, and upserts a `RecurringRule` keyed on `(merchant_id, amount_min, amount_max, currency, period_days)`. The detector runs synchronously inside the ingest request (decision #3), is always invoked on a statement that reaches `status=COMPLETED` regardless of full or partial chunk success, and is logged with `logger.info` on full success and `logger.warning` on partial success (decisions #7, #14). A detector failure does NOT fail the otherwise-successful ingest. The rule's `confidence` (0.0–1.0) is computed from occurrence count and amount consistency and is exposed in the API response (decision #10). The `RecurringRule.recurring_rule_id` FK is preserved on existing transactions when the user deactivates a rule so historical links remain auditable. The upsert key is enforced at the database layer by a `UNIQUE` constraint on the 5-column tuple, and `RecurringRuleResponse.confidence` sanitizes non-finite floats to `0.0` at the Pydantic boundary so a future bug cannot crash the API surface.
+Finhealth records every line-item through JSON ingestion, but the user still has to scan rows by hand to spot subscriptions, utility bills, and other repeat charges. This capability introduces a deterministic, statistical recurring-transaction detector that runs when an ingestion workflow invokes it and exposes two endpoints for the user to review and override detected rules. The detector groups transactions on the same `credit_card_id` from the last 90 days by `(merchant_id, currency)`, requires ≥3 occurrences within ±15% of the median amount, classifies the cadence by the median interval between consecutive postings, and upserts a `RecurringRule` keyed on `(merchant_id, amount_min, amount_max, currency, period_days)`. The detector runs synchronously (decision #3), logs with `logger.info` on success, and is deterministic with no model calls or model configuration. A detector failure does NOT fail the otherwise-successful operation. The rule's `confidence` (0.0–1.0) is computed from occurrence count and amount consistency and is exposed in the API response (decision #10). The `RecurringRule.recurring_rule_id` FK is preserved on existing transactions when the user deactivates a rule so historical links remain auditable. The upsert key is enforced at the database layer by a `UNIQUE` constraint on the 5-column tuple, and `RecurringRuleResponse.confidence` sanitizes non-finite floats to `0.0` at the Pydantic boundary so a future bug cannot crash the API surface.
 
 ## ADDED Requirements
 
-### Requirement: `RecurringDetector.detect` Runs at the End of Every Successful Ingest
+### Requirement: `RecurringDetector.detect` Runs at the End of a Successful Statement Ingestion
 
-`RecurringDetector.detect(statement)` MUST be invoked at the end of every successful `ingest_statement` after the transactions are committed and the statement is refreshed, and MUST be skipped on the dedup early-return path. The call MUST be wrapped in `try/except` so a detector failure does not fail the otherwise-successful ingest. The detector MUST emit `logger.info` on a full-success ingest and `logger.warning` on a partial-success ingest (`failed_chunks > 0`). (Decisions #3, #7, #14; design A, E)
+`RecurringDetector.detect(statement)` MUST be invoked when an ingestion workflow completes successfully after the transactions are committed and the statement is refreshed, and MUST be skipped on any historically deduplicated statement path. The call MUST be wrapped in `try/except` so a detector failure does not fail the otherwise-successful operation. The detector MUST emit `logger.info` on success. (Decisions #3, #7, #14; design A, E)
 
-#### Scenario: Detector runs on full-success ingest
+#### Scenario: Detector runs on successful ingestion
 
-- **GIVEN** a statement reaches `status=COMPLETED` with `failed_chunks=0`
-- **WHEN** `ingest_statement` completes
+- **GIVEN** a statement reaches `status=COMPLETED`
+- **WHEN** the ingestion workflow completes
 - **THEN** `RecurringDetector.detect(statement)` is called
 - **AND** a `logger.info` line is emitted on `app.services.recurring_detection` containing the statement id and the count of upserted rules
 
-#### Scenario: Detector runs on partial-success ingest
-
-- **GIVEN** a statement reaches `status=COMPLETED` with `failed_chunks > 0`
-- **WHEN** `ingest_statement` completes
-- **THEN** `RecurringDetector.detect(statement)` is called
-- **AND** a `logger.warning` line is emitted (not `info`) on `app.services.recurring_detection` containing the statement id, the rule count, and the partial-success indicator (decision #14)
-
-#### Scenario: Detector failure does not fail the ingest
+#### Scenario: Detector failure does not fail ingestion
 
 - **GIVEN** a statement reaches `status=COMPLETED`
 - **WHEN** `RecurringDetector.detect` raises an exception (DB error, unexpected payload)
 - **THEN** `logger.exception` is emitted with the statement id
-- **AND** the ingest still returns the statement (the exception is swallowed; the user sees a `COMPLETED` statement, not a `FAILED` one)
+- **AND** ingestion still returns the statement (the exception is swallowed; the user sees a `COMPLETED` statement, not a `FAILED` one)
 
-#### Scenario: Detector is NOT called on the dedup path
+#### Scenario: Detector is NOT called on a historical dedup path
 
-- **GIVEN** a re-upload of a statement whose `(credit_card_id, file_hash)` already exists
-- **WHEN** `ingest_statement` hits the dedup early return
+- **GIVEN** a historical statement whose `(credit_card_id, file_hash)` already exists
+- **WHEN** the historical dedup early return is hit
 - **THEN** `RecurringDetector.detect` is NOT called (the early return is BEFORE the detector call, per design E)
 
 ### Requirement: Detection Algorithm Scans Last 90 Days and Groups by `(merchant_id, currency)`
@@ -283,4 +276,4 @@ When the migration is applied to a database that already contains rows, the upgr
 
 ## Out of Scope
 
-A `deactivated_at` timestamp column on `RecurringRule`; recurring override UI in the web layer (decision #12 — PATCH is the per-item override path); Phase 2 PR #6 (Docs + e2e); the `_metadata_completeness` cherry-pick (already in main); improving LLM installment detection (a future PR can improve the LLM; the `installment_number IS NULL` filter is the v1 path); recurring rule generation via LLM (the algorithm is deterministic + statistical); Sentry alerts for detector failures (decision #14: log only); rewriting the detector's SELECT-then-INSERT upsert as `INSERT ... ON CONFLICT` (the unique constraint surfaces the race as `IntegrityError` — the application layer handles it via the existing race-guard pattern; the SELECT path is preserved).
+A `deactivated_at` timestamp column on `RecurringRule`; recurring override UI in the web layer (decision #12 — PATCH is the per-item override path); Phase 2 PR #6 (Docs + e2e); the `_metadata_completeness` cherry-pick (already in main); model-based installment detection or recurring rule generation (the detector is deterministic + statistical and model providers are out of scope); Sentry alerts for detector failures (decision #14: log only); rewriting the detector's SELECT-then-INSERT upsert as `INSERT ... ON CONFLICT` (the unique constraint surfaces the race as `IntegrityError` — the application layer handles it via the existing race-guard pattern; the SELECT path is preserved).

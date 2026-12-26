@@ -12,22 +12,18 @@ context: |
   Persistence: PostgreSQL 16 is the ONLY supported backend (postgres-only-persistence
   change archived 2026-08-05). DB connection is assembled from discrete POSTGRES_*
   settings; there is no DATABASE_URL.
-  PDF ingestion: pikepdf (decryption), markitdown (PDF -> Markdown for LLM),
-  pdfplumber (raw character stream for anchored detectors). Services live under
-  app/services/pdf/ with a strategy registry (app/services/pdf/strategies/).
-  LLM extraction provider: httpx against a local Ollama-compatible endpoint
-  (app/services/llm/).
+  Transaction creation: JSON only via POST /api/v1/transactions and
+  POST /api/v1/transactions/batch. Preserve historical statement provenance.
   Architecture: layered FastAPI app.
     app/api/v1/*        — HTTP routers, mounted once in app/api/v1/router.py
     app/schemas/*       — Pydantic request/response models
     app/models/*        — SQLAlchemy ORM models (UUID + timestamp mixins)
-    app/services/*      — domain/business logic (ingestion, merchants, dashboard, pdf)
+    app/services/*      — domain/business logic (transaction creation, merchants, dashboard)
     app/web/*           — Jinja2 templates + HTMX routes
     app/cli/*           — operational CLIs (e.g. seed_demo)
   Testing: pytest + pytest-asyncio (asyncio_mode = "auto"), httpx ASGITransport.
   Integration/DB tests create/drop isolated PostgreSQL databases and SKIP unless
-  POSTGRES_TEST_HOST is set. Real-PDF E2E skips unless TEST_RUT is set and sample
-  PDFs exist in shared/account-state-examples/ (not committed).
+  POSTGRES_TEST_HOST is set.
   Quality gates: ruff (lint + format, line-length 100), mypy --strict on app/,
   pre-commit hooks run ruff and mypy.
   Change/artifact conventions: OpenSpec artifacts under openspec/changes/<change>/
@@ -90,7 +86,7 @@ testing:
   layers:
     unit: "pytest"
     integration: "pytest (PostgreSQL-backed; skips without POSTGRES_TEST_HOST)"
-    e2e: "pytest (tests/test_e2e_phase1.py; requires TEST_RUT + sample PDFs)"
+    e2e: "pytest (JSON transaction HTTP tests; requires POSTGRES_TEST_HOST)"
   commands:
     unit:
       - scope: "."
@@ -102,8 +98,8 @@ testing:
         framework: "pytest (isolated PostgreSQL databases)"
     e2e:
       - scope: "."
-        command: "TEST_RUT=<rut> pytest tests/test_e2e_phase1.py"
-        framework: "pytest (real PDF ingestion)"
+        command: "pytest tests/test_transaction_creation_http.py"
+        framework: "pytest (HTTP + isolated PostgreSQL databases)"
   coverage:
     command: "POSTGRES_USER=finhealth POSTGRES_PASSWORD=secret POSTGRES_DB=finhealth pytest"
     commands:

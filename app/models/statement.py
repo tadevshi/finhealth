@@ -1,20 +1,20 @@
 """ORM model for the ``statements`` table.
 
 A :class:`Statement` represents a monthly statement belonging to a
-:class:`CreditCard`, created in two ways:
+:class:`CreditCard`. Two creation paths exist in the data model:
 
-* **PDF ingestion** — tracks the file's storage path plus a SHA-256 hash
-  of its contents; the hash is unique per card so the same file uploaded
-  twice for the same card is rejected (idempotent ingestion), while the
-  same file on a different card is still allowed.
+* **Legacy PDF ingestion** — historical rows keep the file's storage
+  path plus a SHA-256 hash of its contents; the hash is unique per card
+  for non-null values. The PDF/LLM runtime was removed, so no new rows
+  are created this way, but existing rows stay readable.
 * **Transaction creation API** — a file-free statement created under a
   caller-supplied UUID with null ``file_path``/``file_hash`` and
   ``source=api``. Ordinary PostgreSQL nullable unique semantics allow
   multiple null hashes per card.
 
-``source`` records how the *statement* was created (PDF upload vs. API);
-it is not a per-transaction provenance marker. The ``status`` and
-``source`` enums are stored as strings (``Enum`` with
+``source`` records how the *statement* was created (legacy PDF ingestion
+vs. API); it is not a per-transaction provenance marker. The ``status``
+and ``source`` enums are stored as strings (``Enum`` with
 ``native_enum=False``) so they survive database engine swaps without an
 ``ALTER TYPE`` migration."""
 
@@ -46,12 +46,12 @@ if TYPE_CHECKING:
 
 
 class StatementStatus(enum.StrEnum):
-    """Lifecycle states of a statement ingestion job.
+    """Lifecycle states of a statement row.
 
     The values are stored as their string form in the database, so the
     Python and SQL representations match. This is the *only* place the
-    status names are defined — Pydantic schemas and the ingestion
-    pipeline import :class:`StatementStatus` from here.
+    status names are defined — Pydantic schemas and historical rows use
+    :class:`StatementStatus` from here.
     """
 
     PENDING = "pending"
@@ -67,8 +67,9 @@ class StatementSource(enum.StrEnum):
     (non-native enum, length 3) with a named CHECK constraint
     (``ck_statements_source``) so the database rejects unknown values.
 
-    * ``pdf`` — created by the PDF upload/ingestion pipeline (default;
+    * ``pdf`` — created by the legacy PDF ingestion pipeline (default;
       historical rows are backfilled to this value by migration 0002).
+      No new rows are created this way after the JSON-only refactor.
     * ``api`` — created file-free by the transaction creation API.
     """
 
@@ -80,11 +81,10 @@ class Statement(UUIDMixin, TimestampMixin, Base):
     """A monthly statement belonging to a :class:`CreditCard`.
 
     The combination of ``credit_card_id`` and ``file_hash`` is unique
-    for *non-null* hashes so re-uploading the same PDF for the same
-    card is a no-op (idempotency). The same file on a different card is
-    fine. API-created statements carry null file fields and multiple
-    null hashes on the same card are allowed by ordinary nullable
-    unique semantics.
+    for *non-null* hashes so historical PDF rows are deduplicated per
+    card. The same file on a different card is fine. API-created
+    statements carry null file fields and multiple null hashes on the
+    same card are allowed by ordinary nullable unique semantics.
 
     Attributes
     ----------
@@ -97,15 +97,15 @@ class Statement(UUIDMixin, TimestampMixin, Base):
     statement_date:
         Date the bank issued the statement.
     file_path:
-        Path to the stored PDF, relative to the configured upload
-        directory (``settings.PDF_UPLOAD_DIR``). Null for file-free
-        API-created statements.
+        Path to the stored PDF for historical PDF-backed statements.
+        Null for file-free API-created statements.
     file_hash:
         SHA-256 of the original file contents, lowercase hex. Null for
         file-free API-created statements.
     source:
         Statement creation provenance (:class:`StatementSource`).
-        Defaults to :attr:`StatementSource.PDF`.
+        Defaults to :attr:`StatementSource.PDF` for legacy schema
+        compatibility.
     status:
         Current lifecycle state. Defaults to :attr:`StatementStatus.PENDING`.
     credit_card:

@@ -4,9 +4,9 @@
 
 Bank statements emit free-text `description` strings ("MCDONALDS SUC 12", "S.A. PARIS 03/06", "LIDER COM 3") with branch identifiers, legal suffixes, and installment markers. Without a canonical merchant entity, the user cannot answer "what did I spend at Lider?" without scanning every row manually.
 
-PR #4 introduces the `merchants` and `merchant_aliases` tables, a `Transaction.merchant_id` FK, a deterministic normalizer that auto-creates canonical merchants on first sight (default path, zero LLM cost), an opt-in LLM helper for ambiguous descriptions, and two new endpoints. The deterministic path uses a single `re.sub` with `\b` anchors plus alias-table lookup, covers ~80% of cases via `KNOWN_MERCHANT_PATTERNS`, and treats unknown variants as separate merchants (decision #4). The opt-in LLM helper is gated by `LLM_MERCHANT_NORMALIZATION_ENABLED` (default `false`, decision #6) and is bounded to one LLM call per unique normalized text per ingestion (architecture pick C).
+PR #4 introduces the `merchants` and `merchant_aliases` tables, a `Transaction.merchant_id` FK, a deterministic normalizer that auto-creates canonical merchants on first sight, and two new endpoints. The normalizer uses a single `re.sub` with `\b` anchors plus alias-table lookup, covers ~80% of cases via `KNOWN_MERCHANT_PATTERNS`, and treats unknown variants as separate merchants (decision #4). Merchant resolution is deterministic only: JSON-only ingestion makes no model calls and requires no model credentials.
 
-The `low_confidence` Boolean introduced by `phase2-categories` is reused as the unified "I can't confidently tag this row" signal for both the category miss and the new-merchant miss cases. On first sight of an unknown merchant, `default_category_id=NULL` and `low_confidence=True` (decision #9). The migration extends the existing `0006_phase2_merchants_transactions_alter.py` (single-file coordination point declared in PR #2); no new migration file is created. The LLM prompt, LLM clients, and the chunk loop in `_build_transactions` are untouched.
+The `low_confidence` Boolean introduced by `phase2-categories` is reused as the unified "I can't confidently tag this row" signal for both the category miss and the new-merchant miss cases. On first sight of an unknown merchant, `default_category_id=NULL` and `low_confidence=True` (decision #9). The migration extends the existing `0006_phase2_merchants_transactions_alter.py` (single-file coordination point declared in PR #2); no new migration file is created.
 
 ## ADDED Requirements
 
@@ -17,19 +17,19 @@ The merchant normalizer MUST look up the normalized alias text against `KNOWN_ME
 #### Scenario: MCDONALDS pattern gets the "Dining Out" default
 
 - GIVEN a transaction with `description="MCDONALDS SUC 12"` and `KNOWN_MERCHANT_PATTERNS` maps `"mcdonalds"` to `"Dining Out"`
-- WHEN `_build_transactions` runs
+- WHEN transaction creation runs
 - THEN the inserted `Transaction` has `merchant_id=<mcdonalds.id>`, and the MCDONALDS `Merchant` has `default_category_id=<dining_out.id>` and `low_confidence=False`
 
 #### Scenario: Unknown pattern gets `low_confidence=True` and `default_category_id=NULL`
 
 - GIVEN a transaction with `description="TIENDA ONLINE XYZ"` (not in `KNOWN_MERCHANT_PATTERNS`)
-- WHEN `_build_transactions` runs
+- WHEN transaction creation runs
 - THEN the inserted `Transaction` has `merchant_id=<tienda_online_xyz.id>` (auto-created) and the new `Merchant` has `default_category_id=NULL` and `low_confidence=True`
 
 #### Scenario: LIDER pattern gets the "Groceries" default
 
 - GIVEN a transaction with `description="LIDER COM 3"` and `KNOWN_MERCHANT_PATTERNS` maps `"lider"` to `"Groceries"`
-- WHEN `_build_transactions` runs
+- WHEN transaction creation runs
 - THEN the LIDER `Merchant` has `default_category_id=<groceries.id>` and `low_confidence=False`
 
 ### Requirement: Deterministic Normalization via Regex with `\b` Anchors
@@ -70,16 +70,16 @@ The `normalize(raw: str) -> str` function MUST lowercase the input, strip `SUC.*
 
 The alias lookup MUST check `merchant_aliases` (indexed on `normalized`) for the normalized text. On hit, the new `Transaction` is bound to the existing `Merchant`. On miss, a new `Merchant` row plus a `MerchantAlias` row (with `source='auto'`) are auto-created in the same `commit()`. (Decision #4; architecture pick B)
 
-#### Scenario: First upload with "MCDONALDS SUC 12" auto-creates Merchant + alias
+#### Scenario: First transaction with "MCDONALDS SUC 12" auto-creates Merchant + alias
 
 - GIVEN the `merchant_aliases` table is empty
-- WHEN `_build_transactions` runs with `description="MCDONALDS SUC 12"`
+- WHEN transaction creation runs with `description="MCDONALDS SUC 12"`
 - THEN a new `Merchant` row is created (with `name="mcdonalds"`), a new `MerchantAlias` row is created (with `alias_text="MCDONALDS SUC 12"`, `normalized="mcdonalds"`, `source="auto"`), and the transaction has `merchant_id=<new_merchant.id>`
 
-#### Scenario: Second upload hits the alias table and binds to existing Merchant
+#### Scenario: Second transaction hits the alias table and binds to existing Merchant
 
-- GIVEN a previous upload created the MCDONALDS `Merchant` + alias
-- WHEN a second upload runs with `description="MCDONALDS SUC 13"`
+- GIVEN a previous transaction created the MCDONALDS `Merchant` + alias
+- WHEN another transaction is created with `description="MCDONALDS SUC 13"`
 - THEN no new `Merchant` is created (the alias table is hit on `normalized="mcdonalds"`) and the transaction has `merchant_id=<existing_mcdonalds.id>`
 
 #### Scenario: User-supplied alias is preserved verbatim with computed normalized form
@@ -88,27 +88,23 @@ The alias lookup MUST check `merchant_aliases` (indexed on `normalized`) for the
 - WHEN the alias is created
 - THEN the new `MerchantAlias` row has `alias_text="MAC DONALDS"` (verbatim) and `normalized="macdonalds"` (Python-computed)
 
-### Requirement: LLM Merchant Normalization Is Opt-In via Feature Flag
+### Requirement: Merchant Normalization Is Deterministic Only
 
-The `LLM_MERCHANT_NORMALIZATION_ENABLED` config flag MUST default to `false`. When off, the LLM helper is a no-op (zero extra LLM cost). When on, the helper is called first-occurrence-only (one LLM call per unique normalized text per ingestion), and the result is cached in `merchant_aliases` with `source='llm'` and `confidence=<llm_score>`. (Decision #6; architecture pick C)
+Merchant resolution MUST use only deterministic normalization, known-pattern matching, and alias-table lookup/creation. The system MUST NOT call a model provider, expose model credentials, or add a model-backed merchant normalization helper. Unknown merchants MUST be auto-created deterministically with `default_category_id=NULL` and `low_confidence=True`.
 
-#### Scenario: Flag off → no LLM calls for merchant normalization
+#### Scenario: Transaction creation makes no model call
 
-- GIVEN `LLM_MERCHANT_NORMALIZATION_ENABLED=false`
-- WHEN `_build_transactions` runs with various `description` values
-- THEN the LLM call count for the upload equals the original per-chunk count (no extra merchant LLM calls are made)
+- GIVEN a transaction request with any `description` value
+- WHEN transaction creation resolves the merchant
+- THEN resolution uses deterministic rules and aliases only
+- AND no external or local model call is made
 
-#### Scenario: Flag on → first-occurrence-only LLM call, cached in alias table
+#### Scenario: Unknown merchant is created deterministically
 
-- GIVEN `LLM_MERCHANT_NORMALIZATION_ENABLED=true`
-- WHEN the first upload with `description="AMBIGUOUS MERCHANT"` runs
-- THEN the LLM is called once to extract the canonical merchant name, the result is cached in `merchant_aliases` (with `source='llm'`, `confidence=<llm_score>`), and a subsequent upload with the same `description` does NOT call the LLM again (cache hit on `merchant_aliases.normalized`)
-
-#### Scenario: LLM helper is bounded by unique normalized text per ingestion
-
-- GIVEN a 30-row statement with 30 unique `description` values and the flag is on
-- WHEN the ingestion runs
-- THEN the LLM is called at most 30 times (one per unique normalized text); subsequent uploads with the same descriptions do NOT call the LLM
+- GIVEN no alias or known merchant pattern matches `description="AMBIGUOUS MERCHANT"`
+- WHEN transaction creation resolves the merchant
+- THEN a canonical merchant and alias are created deterministically
+- AND the transaction is marked `low_confidence=True`
 
 ### Requirement: `GET /api/v1/merchants` Returns the Full Merchant List
 
@@ -120,9 +116,9 @@ The `GET /api/v1/merchants` endpoint MUST return all merchants ordered by `name`
 - WHEN `GET /api/v1/merchants` is called
 - THEN the response is an empty list `[]`
 
-#### Scenario: Sorted list returned after several uploads
+#### Scenario: Sorted list returned after several ingests
 
-- GIVEN the `merchants` table has 12+ rows from several uploads
+- GIVEN the `merchants` table has 12+ rows from several transaction ingests
 - WHEN `GET /api/v1/merchants` is called
 - THEN the response is a list of all merchants, ordered by `name` ascending
 
@@ -150,16 +146,16 @@ The endpoint MUST accept a body `{"alias_text": "..."}` and create a `MerchantAl
 
 ### Requirement: `Transaction.merchant_id` Is Set by the Normalizer
 
-After `_build_transactions` resolves the merchant via the normalizer, the inserted `Transaction` row MUST have `merchant_id` set to the resolved `Merchant.id`. The shared `low_confidence` Boolean MUST be flipped to `True` if the merchant is new (decision #9 — the same Boolean is reused for both category and merchant miss signals; no second flag is added). (Decisions #4, #9)
+After transaction creation resolves the merchant via the normalizer, the inserted `Transaction` row MUST have `merchant_id` set to the resolved `Merchant.id`. The shared `low_confidence` Boolean MUST be flipped to `True` if the merchant is new (decision #9 — the same Boolean is reused for both category and merchant miss signals; no second flag is added). (Decisions #4, #9)
 
 #### Scenario: Known-pattern transaction gets `merchant_id` set
 
 - GIVEN a transaction with `description="MCDONALDS SUC 12"`
-- WHEN `_build_transactions` runs
+- WHEN transaction creation runs
 - THEN the inserted `Transaction` has `merchant_id=<mcdonalds.id>` (the existing or newly-created MCDONALDS `Merchant`)
 
 #### Scenario: Unknown-pattern transaction gets `merchant_id` set and `low_confidence=True`
 
 - GIVEN a transaction with `description="TIENDA ONLINE XYZ"` (not in `KNOWN_MERCHANT_PATTERNS`)
-- WHEN `_build_transactions` runs
+- WHEN transaction creation runs
 - THEN the inserted `Transaction` has `merchant_id=<tienda_online_xyz.id>` (auto-created `Merchant`) and `low_confidence=True`

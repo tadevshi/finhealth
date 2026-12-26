@@ -1333,9 +1333,9 @@ class DashboardService:
 
         The "Suscripciones" KPI card and the subscriptions section are
         driven by the ``name == 'Subscriptions'`` category row
-        (design decision: the recurring-rules detector is LLM-dependent
-        and unstable, so the closed-set category is the source of
-        truth). The UUID is resolved at query time — it is never
+        (design decision: heuristic recurring rules are less stable than
+        explicit categorisation, so the closed-set category is the source
+        of truth). The UUID is resolved at query time — it is never
         hard-coded. A missing category row is a valid state (the
         taxonomy may not be seeded yet) and simply yields ``None``.
         """

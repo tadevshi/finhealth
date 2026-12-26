@@ -1,27 +1,25 @@
 """Deterministic recurring-transaction detector.
 
-The :class:`RecurringDetector` is the Phase 2 PR #5 service
-that runs at the end of every successful
-:meth:`app.services.ingestion.IngestionService.ingest_statement`
-call. It groups the last 90 days of transactions on the
-same ``credit_card_id`` by ``(merchant_id, currency)``,
-requires ≥3 in-band occurrences within ±15% of the
-median amount, classifies the cadence from the median
-interval between consecutive postings, and upserts a
-:class:`app.models.recurring_rule.RecurringRule` row
-keyed on the
+The :class:`RecurringDetector` is the Phase 2 PR #5 deterministic
+service that detects recurring patterns on a completed statement. It
+groups the last 90 days of transactions on the same
+``credit_card_id`` by ``(merchant_id, currency)``, requires ≥3
+in-band occurrences within ±15% of the median amount, classifies the
+cadence from the median interval between consecutive postings, and
+upserts a :class:`app.models.recurring_rule.RecurringRule` row keyed
+on the
 ``(merchant_id, amount_min, amount_max, currency, period_days)``
-composite. The detector is fully deterministic + statistical
-— no LLM call, no async I/O outside the database — so the
-test surface is a disposable PostgreSQL database and a
-hand-rolled transaction fixture.
+composite. The detector is fully deterministic + statistical — no
+model call, no async I/O outside the database — so the test surface
+is a disposable PostgreSQL database and a hand-rolled transaction
+fixture.
 
 Algorithm
 ---------
 
 1. **One-query scan.** Fetch every
    :class:`app.models.transaction.Transaction` row on the
-   same ``credit_card_id`` as the just-ingested statement
+   same ``credit_card_id`` as the target statement
    with ``date >= statement.period_end - timedelta(days=90)``,
    ``installment_number IS NULL``, and
    ``merchant_id IS NOT NULL``. The three filters are
@@ -56,8 +54,8 @@ Algorithm
    by ``(merchant_id, amount_min, amount_max, currency, period_days)``.
    On hit, UPDATE ``last_seen_date`` / ``occurrences`` /
    ``confidence`` on the existing row. ``occurrences`` is
-   cumulative: a hit increments by the just-ingested
-   statement's in-band rows that are not already linked to
+   cumulative: a hit increments by the target statement's
+   in-band rows that are not already linked to
    the rule, so historical rows included in an earlier
    count are not counted again when their FK is still null.
    Re-running the detector on an unchanged statement is
@@ -76,8 +74,8 @@ Algorithm
    to test — a SQL ``ROUND`` would tie the score to the
    database engine's float representation.
 
-7. **FK backfill.** Single ``UPDATE`` over the
-   just-ingested statement's transactions:
+7. **FK backfill.** Single ``UPDATE`` over the target
+   statement's transactions:
    ``WHERE merchant_id == rule.merchant_id AND amount >= rule.amount_min AND amount <= rule.amount_max AND currency == rule.currency``.
    The amount bounds are the in-band range from step 3
    (design D3), so the FK only points to in-band rows.
@@ -88,13 +86,9 @@ Logging
 The detector logs the rule count at the end of
 :meth:`detect` with the level differentiated by the
 ``partial_success`` flag (decisions #7, #14):
-``logger.info`` on a full-success ingest, ``logger.warning``
-on a partial-success ingest (one or more chunks failed
-but the statement still completed). The level split is
-the only user-visible signal of the partial-success
-condition at the detector layer; the rest of the
-ingestion pipeline already logs its own warning per
-chunk.
+``logger.info`` on a full-success run, ``logger.warning``
+on a partial-success run. Callers supply the flag when a
+statement completed despite partial input processing.
 """
 
 from __future__ import annotations
@@ -181,15 +175,13 @@ class RecurringDetector:
         so a single detector run lands all the upserts
         atomically.
     partial_success:
-        ``True`` when the just-ingested statement reached
-        ``status=COMPLETED`` with one or more chunk
-        failures. Drives the log level at the end of
-        :meth:`detect` (``info`` on full-success,
-        ``warning`` on partial-success, per decision #7).
-        The flag does NOT affect the algorithm — every
-        statement at ``status=COMPLETED`` runs the same
-        detector path regardless of how the LLM did on
-        each chunk.
+        ``True`` when the target statement completed despite a
+        partial input-processing failure. Drives the log level
+        at the end of :meth:`detect` (``info`` on full-success,
+        ``warning`` on partial-success, per decision #7). The
+        flag does NOT affect the algorithm — every statement at
+        ``status=COMPLETED`` runs the same deterministic detector
+        path.
     """
 
     def __init__(self, session: AsyncSession, *, partial_success: bool = False) -> None:
@@ -614,8 +606,7 @@ class RecurringDetector:
         """Log the completion line with the level split on ``partial_success``.
 
         Decisions #7, #14: ``info`` on full-success,
-        ``warning`` on partial-success (one or more chunks
-        failed but the statement still completed). The
+        ``warning`` on partial-success. The
         statement id and the rule count are both
         included so an operator can correlate the log
         line with the database rows.

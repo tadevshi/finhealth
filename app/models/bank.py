@@ -2,14 +2,11 @@
 
 A :class:`Bank` represents an issuing financial institution the user
 holds one or more credit cards with. The ``password_formula`` field
-encodes the convention that bank uses for encrypting monthly PDF
-statements — for example, ``"rut_sin_dv"`` (RUT without the
-verification digit) or ``"rut_ultimos_4"`` (last four RUT digits). The
-ingestion pipeline reads this string at decryption time so we do not
-have to ship bank-specific logic in code.
-
-Storing the formula in data (not in code) is deliberate: when a bank
-rolls out a new convention we add a row, not a release.
+records the historical convention the bank used for encrypting monthly
+PDF statements — for example, ``"rut_sin_dv"`` (RUT without the
+verification digit) or ``"rut_ultimos_4"`` (last four RUT digits). It
+is retained as historical bank metadata for existing rows; the PDF
+ingestion runtime that consumed it was removed.
 """
 
 from __future__ import annotations
@@ -44,8 +41,9 @@ class Bank(UUIDMixin, TimestampMixin, Base):
     display_name:
         Human-readable name shown in the UI.
     password_formula:
-        Token describing how the bank encrypts its statement PDFs.
-        Examples: ``"rut_sin_dv"``, ``"rut_ultimos_4"``.
+        Historical token describing how the bank encrypted its
+        statement PDFs. Examples: ``"rut_sin_dv"``,
+        ``"rut_ultimos_4"``. Retained for historical rows.
     is_active:
         When ``False`` the bank is hidden from new card registrations
         but existing rows are preserved for historical data.

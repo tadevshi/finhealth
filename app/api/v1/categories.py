@@ -6,7 +6,7 @@ Exposes the two endpoints the Phase 2 categories foundation needs:
   12 closed-set rows ordered by ``sort_order`` so the UI can
   populate a ``<select>`` (PR #3). The endpoint also serves the
   sanity-check surface for a future admin tool that wants to
-  re-render the prompt's closed set.
+  inspect the closed set.
 * :func:`rename_category` — ``POST /api/v1/categories/{id}``
   renames a single category in a single transaction. The
   ``Category`` UPDATE and the cascade UPDATE on every
@@ -130,11 +130,11 @@ async def rename_category(
     the current value) is checked against every *other*
     row's ``name`` before the UPDATE runs. The check is
     case-insensitive (``func.lower`` on both sides) to
-    mirror the ingestion layer's case-insensitive
+    mirror the transaction-creation layer's case-insensitive
     ``name.lower()`` lookup (per design decision #4) — a
     rename to a case-variant of an existing row would
     otherwise slip through the explicit check and let
-    ingestion confuse the two names. A collision returns
+    category resolution confuse the two names. A collision returns
     422 with a descriptive error so the client can surface
     it before the user sees a half-applied state. The
     explicit check gives a cleaner 422 than the
@@ -184,7 +184,7 @@ async def rename_category(
     #    actually changes). The check is case-insensitive
     #    so a rename to ``"dining out"`` against an
     #    existing ``"Dining Out"`` is still caught — the
-    #    ingestion layer resolves the closed set via
+    #    transaction-creation layer resolves the closed set via
     #    ``name.lower()`` and the rename would otherwise
     #    land two rows in the same equivalence class.
     #    The unique constraint on ``categories.name`` is

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The transactions API MUST allow clients to append known transaction rows to existing or request-created statements as a bounded JSON recovery path when PDF ingestion is incomplete or unusable. This capability MUST preserve mandatory statement ownership for every transaction and MUST NOT introduce statement-less transactions, synthetic placeholder statements, reconciliation, deduplication, or recurring-detection behavior.
+The transactions API MUST be the sole transaction ingestion path, allowing clients to append known transaction rows to existing or request-created statements as JSON. This capability MUST preserve mandatory statement ownership for every transaction and MUST NOT introduce statement-less transactions, synthetic placeholder statements, reconciliation, deduplication, or recurring-detection behavior. The system MUST retain historical PDF statements and stored PDF files without providing a PDF upload or PDF processing entry point.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ The system MUST expose a JSON creation endpoint for a single transaction that re
 - THEN the system MUST persist exactly one transaction linked to that statement
 - AND the response MUST have HTTP status 201
 - AND the response body MUST use the existing `TransactionResponse` fields, including the created transaction `id` and supplied statement linkage
-- AND existing transaction read endpoints MUST be able to return the created transaction without invoking PDF ingestion or an LLM
+- AND existing transaction read endpoints MUST be able to return the created transaction without requiring PDF processing or any model provider
 
 #### Scenario: Create one transaction with a new statement
 
@@ -280,7 +280,7 @@ The system MUST require each created transaction to use an exact supported curre
 
 ### Requirement: Deterministic Merchant Handling
 
-The system MUST use deterministic merchant normalization, including existing merchant and alias lookup and deterministic merchant or alias creation. The system MUST NOT invoke optional LLM merchant resolution. Merchant handling MUST NOT override explicit or absent category input for this capability.
+The system MUST use deterministic merchant normalization, including existing merchant and alias lookup and deterministic merchant or alias creation. The system MUST NOT invoke a model provider for merchant resolution. Merchant handling MUST NOT override explicit or absent category input for this capability.
 
 #### Scenario: Existing merchant alias is reused
 
@@ -288,7 +288,7 @@ The system MUST use deterministic merchant normalization, including existing mer
 - AND a valid creation request with that description
 - WHEN the client posts the request
 - THEN the created transaction MUST reference the merchant resolved by the existing alias
-- AND the system MUST NOT call an LLM to determine merchant identity
+- AND the system MUST NOT call a model provider to determine merchant identity
 
 #### Scenario: Unresolved merchant remains null
 
@@ -353,7 +353,7 @@ The system MUST use consistent HTTP error classes for creation failures: 422 for
 
 ### Requirement: Statement Model and Migration Compatibility
 
-The system MUST add model, schema, and migration compatibility for file-free API-created statements while preserving existing PDF statements. `Statement.file_path` and `Statement.file_hash` MUST become nullable, statement source MUST be explicit and non-null with supported values `pdf` and `api`, existing statements MUST be backfilled as `pdf`, and existing non-null file metadata MUST be preserved. The migration and application defaults MUST preserve safe PDF behavior for existing creation paths.
+The system MUST add model, schema, and migration compatibility for file-free API-created statements while preserving historical PDF statements. `Statement.file_path` and `Statement.file_hash` MUST become nullable, statement source MUST be explicit and non-null with supported values `pdf` and `api`, existing statements MUST be backfilled as `pdf`, and existing non-null file metadata MUST be preserved. The migration and application defaults MUST preserve historical PDF statement data for read access.
 
 #### Scenario: Existing PDF statements are backfilled and preserved
 
@@ -377,23 +377,23 @@ The system MUST add model, schema, and migration compatibility for file-free API
 - THEN the downgrade MUST fail safely or require explicit preconditions
 - AND the system MUST NOT fabricate file paths, fabricate file hashes, delete statements, or discard provenance silently
 
-### Requirement: PDF Statement Behavior Preservation
+### Requirement: Historical PDF Statement Preservation
 
-Existing PDF upload, file-saving, hashing, deduplication, source, and ingestion lifecycle behavior MUST remain unchanged by transaction creation. PDF-created statements MUST retain source `pdf`, non-null file metadata, existing uniqueness behavior for non-null hashes, and existing upload behavior. Removing PDF storage is future scope.
+Historical PDF-created statements MUST retain source `pdf`, their stored `file_path` and `file_hash`, and their files on the shared mount. Transaction creation MUST NOT mutate historical PDF metadata or delete stored PDF files. The system MUST NOT expose a PDF upload endpoint, PDF extraction, or file-saving path for new statements.
 
-#### Scenario: PDF upload still stores file metadata and source
+#### Scenario: Historical PDF statement remains readable
 
-- GIVEN a valid PDF upload through the existing upload flow
-- WHEN the upload creates a statement
+- GIVEN a historical PDF statement with source `pdf` and non-null file metadata
+- WHEN the system serves statements and transactions
 - THEN the statement MUST retain source `pdf`
-- AND the statement MUST store the file path and file hash according to existing PDF behavior
-- AND existing ingestion lifecycle behavior MUST remain unchanged
+- AND the statement MUST retain its recorded file path and file hash
+- AND the stored PDF file MUST remain untouched on the shared mount
 
-#### Scenario: Non-null PDF hash uniqueness is preserved
+#### Scenario: Non-null PDF hash uniqueness is preserved for historical data
 
-- GIVEN a PDF statement exists for a card with a non-null file hash
-- WHEN another PDF upload for the same card produces the same non-null hash
-- THEN the existing per-card non-null hash uniqueness behavior MUST still reject the duplicate
+- GIVEN a historical PDF statement exists for a card with a non-null file hash
+- WHEN the database uniqueness constraint is evaluated
+- THEN the existing per-card non-null hash uniqueness behavior MUST remain enforced
 - AND the same non-null hash for a different card MUST remain governed by the existing cross-card allowance
 
 #### Scenario: Multiple API statements with null hashes are allowed
@@ -405,7 +405,7 @@ Existing PDF upload, file-saving, hashing, deduplication, source, and ingestion 
 
 ### Requirement: Response Shape Compatibility
 
-Creation responses MUST preserve existing transaction response compatibility. Single creation MUST return one existing transaction response object. Batch creation MUST return an object containing `transactions` and `count`. Statement responses MUST evolve to expose explicit source and nullable file fields. Existing GET, PATCH, PDF ingestion, and upload behaviors MUST remain compatible except for the intentional statement-response evolution.
+Creation responses MUST preserve existing transaction response compatibility. Single creation MUST return one existing transaction response object. Batch creation MUST return an object containing `transactions` and `count`. Statement responses MUST expose explicit source and nullable file fields. Existing GET and PATCH behaviors MUST remain compatible except for the intentional statement-response evolution. PDF upload and in-app PDF processing are not part of the API surface.
 
 #### Scenario: Existing read and patch contracts remain compatible
 
@@ -438,7 +438,7 @@ Creation responses MUST preserve existing transaction response compatibility. Si
 
 ### Requirement: Compatibility and Non-Goals
 
-The creation API MUST be append-only, non-idempotent, and statement-linked for this change. The system MUST NOT provide statement-less/manual transaction lifecycle, synthetic placeholder statements, standalone statement creation, idempotency keys, automatic retry deduplication, PDF reconciliation, merge or replacement behavior, recurring detection changes, new authorization models, transaction-level provenance migration, PDF storage removal, or source-of-truth changes to PDF ingestion as part of this capability.
+The creation API MUST be append-only, non-idempotent, and statement-linked for this change. The system MUST NOT provide statement-less/manual transaction lifecycle, synthetic placeholder statements, standalone statement creation, idempotency keys, automatic retry deduplication, PDF reconciliation, merge or replacement behavior, recurring detection changes, new authorization models, transaction-level provenance migration, or historical PDF storage removal. PDF upload, PDF processing, and model provider configuration are retired.
 
 #### Scenario: Duplicate-looking retry is not deduplicated
 
@@ -450,7 +450,7 @@ The creation API MUST be append-only, non-idempotent, and statement-linked for t
 #### Scenario: Future reconciliation remains out of scope
 
 - GIVEN an API-created transaction linked to a statement
-- WHEN a later PDF ingestion contains a similar transaction
+- WHEN a later JSON ingestion contains a similar transaction
 - THEN this capability MUST NOT define automatic matching, merging, replacement, deletion, or provenance-based reconciliation behavior
 - AND callers MUST treat reconciliation as a separate future capability
 
@@ -461,9 +461,9 @@ The creation API MUST be append-only, non-idempotent, and statement-linked for t
 - THEN the system MUST reject the request
 - AND the system MUST NOT synthesize an unattached transaction
 
-#### Scenario: PDF storage removal remains out of scope
+#### Scenario: Historical PDF storage is retained
 
 - GIVEN existing PDF statements and stored PDF files
-- WHEN this creation API is implemented
-- THEN the system MUST NOT remove PDF storage, delete existing PDFs, or change upload file-saving behavior
-- AND any such cleanup MUST require a separate future change
+- WHEN JSON-only ingestion is active
+- THEN the system MUST NOT remove historical PDF storage or delete existing PDF files
+- AND no new PDF upload or file-saving behavior MUST be exposed
