@@ -23,14 +23,18 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_session
+from app.models.bank import Bank
 from app.models.category import Category
 from app.models.credit_card import CreditCard
 from app.models.statement import Statement
 from app.models.transaction import Transaction
+from app.schemas.domain import CardRegistration
+from app.services.cards import BankNotFoundError, list_cards, register_cards
 from app.services.dashboard import DashboardService
 from app.services.dashboard_selection import (
     DashboardSelection,
@@ -244,6 +248,76 @@ async def _list_categories(session: AsyncSession) -> list[Category]:
     """
     result = await session.execute(select(Category).order_by(Category.sort_order.asc()))
     return list(result.scalars().all())
+
+
+async def _list_active_banks(session: AsyncSession) -> list[Bank]:
+    """Return active banks ordered by display name for the card form."""
+    result = await session.execute(
+        select(Bank).where(Bank.is_active.is_(True)).order_by(Bank.display_name.asc())
+    )
+    return list(result.scalars().all())
+
+
+def _friendly_card_errors(exc: ValidationError) -> list[str]:
+    """Translate card-registration validation errors into friendly copy."""
+    messages: list[str] = []
+
+    def add(message: str) -> None:
+        if message not in messages:
+            messages.append(message)
+
+    for error in exc.errors():
+        location = ".".join(str(part) for part in error.get("loc", ()))
+        if "bank_id" in location:
+            add("Selecciona un banco activo.")
+        elif "cardholder" in location:
+            add("Ingresa el nombre del titular.")
+        elif "last_four" in location:
+            add("Ingresa los últimos 4 dígitos de la tarjeta (solo números).")
+        elif "currencies" in location:
+            if "include CLP, USD" in str(error.get("msg", "")):
+                add("Selecciona al menos una moneda (CLP o USD).")
+            else:
+                add(
+                    "Revisa las monedas y cupos: CLP debe ser un monto entero y "
+                    "USD hasta 2 decimales, ambos no negativos."
+                )
+        else:
+            add("Revisa los datos de la tarjeta e inténtalo de nuevo.")
+    return messages or ["Revisa los datos de la tarjeta e inténtalo de nuevo."]
+
+
+async def _render_cards_page(
+    request: Request,
+    session: AsyncSession,
+    *,
+    form: dict[str, Any] | None = None,
+    errors: list[str] | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Render the card-registration page, loading banks and registered cards."""
+    context: dict[str, Any] = {
+        "app_name": request.app.state.settings.APP_NAME,
+        "banks": await _list_active_banks(session),
+        "cards": await list_cards(session),
+        "form": form
+        if form is not None
+        else {
+            "bank_id": "",
+            "cardholder": "",
+            "last_four": "",
+            "currencies": {"CLP": False, "USD": False},
+            "limit_CLP": "",
+            "limit_USD": "",
+        },
+        "errors": errors or [],
+    }
+    return templates.TemplateResponse(
+        request=request,
+        name="cards.html",
+        context=context,
+        status_code=status_code,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +607,135 @@ async def transactions_rows_partial(
 
 
 # ---------------------------------------------------------------------------
+# Card registration
+# ---------------------------------------------------------------------------
+
+
+@web_router.get(
+    "/cards",
+    response_class=HTMLResponse,
+    summary="Card registration form and registered-card list",
+    responses={
+        200: {
+            "description": "Server-rendered form and card list with card IDs.",
+            "content": {"text/html": {}},
+        },
+    },
+)
+async def cards_page(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> HTMLResponse:
+    """Render the card registration form and the existing cards."""
+    return await _render_cards_page(request, session)
+
+
+@web_router.post(
+    "/cards",
+    response_class=HTMLResponse,
+    response_model=None,
+    summary="Register one or two currency cards from the HTML form",
+    status_code=303,
+    responses={
+        303: {"description": "Cards created; redirect back to GET /cards."},
+        422: {
+            "description": "Validation or bank error; the form is re-rendered with safe values.",
+            "content": {"text/html": {}},
+        },
+    },
+)
+async def cards_create(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> HTMLResponse | RedirectResponse:
+    """Validate the form, register cards via the shared service, and redirect."""
+    form_data = await request.form()
+    raw_bank_id = str(form_data.get("bank_id", "")).strip()
+    raw_cardholder = str(form_data.get("cardholder", "")).strip()
+    raw_last_four = str(form_data.get("last_four", "")).strip()
+    raw_limit_clp = str(form_data.get("limit_CLP", "")).strip()
+    raw_limit_usd = str(form_data.get("limit_USD", "")).strip()
+    submitted_currencies = [str(value) for value in form_data.getlist("currencies")]
+    unsupported_currencies = sorted(
+        {code for code in submitted_currencies if code not in {"CLP", "USD"}}
+    )
+    selected_currencies = {
+        code for code in submitted_currencies if code in {"CLP", "USD"}
+    }
+    preserved_form: dict[str, Any] = {
+        "bank_id": raw_bank_id,
+        "cardholder": raw_cardholder,
+        "last_four": raw_last_four if len(raw_last_four) <= 4 else "",
+        "currencies": {
+            "CLP": "CLP" in selected_currencies,
+            "USD": "USD" in selected_currencies,
+        },
+        "limit_CLP": raw_limit_clp,
+        "limit_USD": raw_limit_usd,
+    }
+
+    errors: list[str] = []
+    if unsupported_currencies:
+        errors.append(
+            "Selecciona solo monedas CLP o USD; no se registró ninguna tarjeta."
+        )
+    for code, raw_limit in (("CLP", raw_limit_clp), ("USD", raw_limit_usd)):
+        if code not in selected_currencies and raw_limit:
+            errors.append(
+                f"Ingresaste un cupo {code} sin marcar {code}. Marca {code} o borra el cupo."
+            )
+
+    if errors:
+        return await _render_cards_page(
+            request,
+            session,
+            form=preserved_form,
+            errors=errors,
+            status_code=422,
+        )
+
+    currencies: dict[str, str | None] = {
+        "CLP": raw_limit_clp or None,
+        "USD": raw_limit_usd or None,
+    }
+    currencies = {
+        code: limit for code, limit in currencies.items() if code in selected_currencies
+    }
+
+    try:
+        payload = CardRegistration.model_validate(
+            {
+                "bank_id": raw_bank_id,
+                "cardholder": raw_cardholder,
+                "last_four": raw_last_four,
+                "currencies": currencies,
+            }
+        )
+    except ValidationError as exc:
+        return await _render_cards_page(
+            request,
+            session,
+            form=preserved_form,
+            errors=_friendly_card_errors(exc),
+            status_code=422,
+        )
+
+    try:
+        await register_cards(session, payload)
+    except BankNotFoundError:
+        await session.rollback()
+        return await _render_cards_page(
+            request,
+            session,
+            form=preserved_form,
+            errors=["El banco seleccionado no está disponible. Elige un banco activo."],
+            status_code=422,
+        )
+
+    return RedirectResponse(url="/cards", status_code=303)
+
+
+# ---------------------------------------------------------------------------
 # Dashboard (Phase 3, PR #10)
 # ---------------------------------------------------------------------------
 
@@ -616,7 +819,7 @@ def _card_label(card_id: str, cards: list[CreditCard]) -> str:
     for card in cards:
         if card.id == card_uuid:
             bank_name = strip_seed_provenance(card.bank.display_name)
-            return f"{bank_name} - {card.card_number_masked}"
+            return f"{bank_name} - {card.card_number_masked} ({card.currency})"
     return "Tarjeta no disponible"
 
 
@@ -756,7 +959,11 @@ async def _list_active_cards(session: AsyncSession) -> list[CreditCard]:
     result = await session.execute(
         select(CreditCard)
         .where(CreditCard.is_active.is_(True))
-        .order_by(CreditCard.bank_id.asc(), CreditCard.card_number_masked.asc())
+        .order_by(
+            CreditCard.bank_id.asc(),
+            CreditCard.card_number_masked.asc(),
+            CreditCard.currency.asc(),
+        )
     )
     return list(result.scalars().all())
 

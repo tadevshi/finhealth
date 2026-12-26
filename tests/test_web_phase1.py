@@ -331,7 +331,7 @@ async def test_non_dashboard_pages_render_shared_navigation(client: AsyncClient)
     nav_end = body.index("</nav>", nav_start)
     nav = body[nav_start:nav_end]
 
-    for destination in ("/dashboard", TRANSACTIONS_PATH):
+    for destination in ("/dashboard", TRANSACTIONS_PATH, "/cards"):
         assert f'href="{destination}"' in nav
         response = await client.get(destination)
         assert response.status_code == 200
@@ -343,7 +343,7 @@ async def test_non_dashboard_pages_render_shared_navigation(client: AsyncClient)
     assert 'aria-current="page"' in active_link
     assert "bg-accent/15" in active_link
 
-    for destination in ("/dashboard",):
+    for destination in ("/dashboard", "/cards"):
         link_start = nav.index(f'<a href="{destination}"')
         link_end = nav.index("</a>", link_start)
         assert 'aria-current="page"' not in nav[link_start:link_end]

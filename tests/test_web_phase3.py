@@ -355,6 +355,7 @@ async def test_dashboard_shell_navigation_uses_valid_active_links(client: AsyncC
     body = (await client.get(DASHBOARD_PATH)).text
     assert 'href="/dashboard"' in body
     assert 'href="/transactions"' in body
+    assert 'href="/cards"' in body
     assert 'href="/upload"' not in body
     assert 'href="#dashboard-recurring"' in body
     assert 'href="/recurring"' not in body
@@ -363,11 +364,11 @@ async def test_dashboard_shell_navigation_uses_valid_active_links(client: AsyncC
     assert 'data-testid="shared-navigation"' not in body
     assert "Phase 0 foundation." not in body
     assert 'aria-current="page"' in body
-    assert body.count('data-testid="dashboard-nav-link"') == 3
-    assert body.count('data-testid="dashboard-mobile-nav-link"') == 3
+    assert body.count('data-testid="dashboard-nav-link"') == 4
+    assert body.count('data-testid="dashboard-mobile-nav-link"') == 4
     assert body.count("min-h-11") >= 8
 
-    for path in ("/dashboard", "/transactions"):
+    for path in ("/dashboard", "/transactions", "/cards"):
         response = await client.get(path)
         assert response.status_code == 200
 
